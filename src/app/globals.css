@@ -1,0 +1,243 @@
+@import "tailwindcss";
+
+/* =============================================================
+   MossGrid — デザイン トークン
+   正本 = docs/specification.md §20.1 / §20.1a。出所 = デザインの見本と mock。
+
+     · 黒白。アクセント色は無い（状態色 error / warning / success は残す）
+     · ライトモード単一 — dark mode / テーマ切替は作らない
+     · 書体は Inter（欧文）と Noto Sans JP（和文）の 2 本
+     · 余白と文字は vw の clamp（1920 幅で PDF の寸法に一致し、狭い幅では縮む）
+
+   @font-face は書かない（next/font が自己ホストを生成。families は
+   layout.tsx の next/font CSS 変数へ @theme inline でブリッジ）。
+   リテラル値は @theme、他の CSS 変数を参照する値は @theme inline
+   （取り違えると静かに壊れる）。
+   ============================================================= */
+
+@theme {
+  /* ---- Surfaces ---- */
+  --color-paper: #ffffff;
+  --color-surface: #f7f7f6;
+  --color-sunk: #f1f1f0;
+
+  /* ---- Ink ---- */
+  --color-ink: #111111;
+  --color-ink-muted: #8a8a8a;
+  --color-ink-faint: #bdbdbd;
+
+  /* ---- Hairlines（罫線 1px） ---- */
+  --color-line: rgba(0, 0, 0, 0.12);
+  --color-line-soft: rgba(0, 0, 0, 0.06);
+  --color-line-strong: rgba(0, 0, 0, 0.3);
+
+  /* ---- Semantic state — 状態色は必ず文言とセットで使い、装飾に使わない ----
+     `-deep` は白地で本文コントラスト AA を満たすための派生。
+     success は旧アクセントと同値だが役割が別（文言とセットで使う）。 */
+  --color-error: #d94834; /* 枠・点・アイコン用 */
+  --color-error-deep: #b3382a; /* 文字用（白地 5.9:1） */
+  --color-error-quiet: rgba(217, 72, 52, 0.1);
+  --color-warning: #d18a31; /* 失敗ではない注意喚起 */
+  --color-warning-deep: #8a5a1f; /* 文字用（白地 5.9:1） */
+  --color-warning-quiet: rgba(209, 138, 49, 0.1);
+  --color-success: #4e644a;
+  --color-success-deep: #3e5140;
+
+  /* ---- Overlays（背景は白 70%） ---- */
+  --color-backdrop: rgba(255, 255, 255, 0.7);
+  --color-paper-overlay: rgba(255, 255, 255, 0.92);
+
+  /* ---- <Img/> のプレースホルダ地（冷たい無彩色。黄みを入れない） ----
+     実画像が入るまでの繋ぎ。tone の選択だけを TS が持ち、値はここにある。 */
+  --color-tone-1: #e8eaec;
+  --color-tone-2: #eef0f1;
+  --color-tone-3: #e2e5e8;
+  --color-tone-4: #f0f1f3;
+  --color-tone-5: #e6e9eb;
+  --color-tone-6: #ebedef;
+  --color-tone-7: #e4e6e9;
+  --color-tone-8: #f1f2f4;
+
+  /* ---- Type scale（mock の clamp。1920 幅の値は右） ---- */
+  --text-name: clamp(17px, 1.5625vw, 30px); /* 30px */
+  --text-nav: clamp(14px, 1.25vw, 24px); /* 24px */
+  --text-body: clamp(13px, 0.94vw, 18px); /* 18px */
+  --text-small: clamp(11px, 0.68vw, 13px); /* 13px */
+  --text-mark: clamp(11px, 0.73vw, 14px); /* 14px */
+  --text-feature: clamp(15px, 1.15vw, 22px); /* 22px */
+  --text-display: clamp(28px, 3.4vw, 64px); /* 64px */
+
+  /* ---- Spacing（1920 幅で 120 / 120 / 120 …。狭い幅では縮む） ---- */
+  --spacing-side: clamp(20px, 6.25vw, 120px);
+  --spacing-gap: clamp(16px, 6.25vw, 120px);
+  --spacing-vgap: clamp(24px, 6.25vw, 120px);
+  --spacing-hdr-top: clamp(28px, 5.2vw, 100px);
+  --spacing-hdr-nav: clamp(18px, 3.96vw, 76px);
+  --spacing-nav-gap: clamp(18px, 2.34vw, 45px);
+  --spacing-main-top: clamp(40px, 11.45vw, 220px);
+  --spacing-block: clamp(36px, 5.2vw, 100px);
+  --spacing-ftr-top: clamp(80px, 10.4vw, 200px);
+
+  /* ---- Tracking ----
+     Tailwind 既定の tracking-wide/wider/widest は上書きしない（別名で足す）。 */
+  --tracking-latin: 0.1em;
+  --tracking-name: 0.12em;
+  --tracking-jp: 0.06em;
+
+  /* ---- Elevation — 本当に浮くもの（Toast）だけ ---- */
+  --shadow-float: 0 1px 3px rgba(20, 24, 30, 0.07),
+    0 18px 44px rgba(20, 24, 30, 0.09);
+
+  /* ---- Motion ---- */
+  --ease-paper: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ---- Breakpoints — JS 側の matchMedia と必ず同値にする ---- */
+  --breakpoint-md: 48rem; /* 768px — 1 列 → 2 列 */
+}
+
+@theme inline {
+  /* Families — next/font が生成する CSS 変数へのブリッジ。
+     他の変数を参照するので @theme ではなく @theme inline に置く。
+     --font-latin = 欧文だけ（名前・ナビ・ラベル）。
+     --font-ui = 本文（Inter を先に、和文は Noto Sans JP へ落ちる）。 */
+  --font-latin: var(--font-inter), system-ui, sans-serif;
+  --font-ui: var(--font-inter), var(--font-noto-sans-jp),
+    "Hiragino Kaku Gothic ProN", sans-serif;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+  font-weight: 300;
+  font-size: var(--text-body);
+}
+
+/* -------------------------------------------------------------
+   <Img/> のプレースホルダ地。
+   tone は JS から --hf-tone の 1 変数だけを注入する
+   （hex をコンポーネントへ散らさないため。inline style の唯一の例外）。
+   ------------------------------------------------------------- */
+.hf-tone {
+  background: var(--hf-tone);
+}
+/* 明るい側は color-mix で作る（旧 hfLighten の JS 計算を CSS へ移した）。 */
+.hf-tone-sheen {
+  background: radial-gradient(
+    120% 90% at 26% 16%,
+    color-mix(in srgb, var(--hf-tone) 50%, #fff),
+    var(--hf-tone) 62%
+  );
+}
+
+/* -------------------------------------------------------------
+   ダイアログ（Modal / 本人ドロワー）を開いている間のスクロールロック。
+   印と gutter は use-dialog-a11y.ts が <html> に載せる（参照カウント付き）。
+
+   overflow:hidden だけを入れるとスクロールバーが消えてページ全体が横にずれる
+   ＝ 意匠が動く。消えた幅を padding-right で必ず補う。macOS のオーバーレイ式
+   スクロールバーでは gutter が 0 なので副作用はない。
+   scrollbar-gutter:stable の常時適用は「閉じている時の見た目」を変えるので採らない。
+   ------------------------------------------------------------- */
+html[data-dialog-open] {
+  overflow: hidden;
+  padding-right: var(--dialog-scroll-gutter, 0px);
+}
+
+/* -------------------------------------------------------------
+   gallery（ProductsView）の 2 列配置。出所 = spec §20.2。
+   DOM は作品の順に平ら。2 列の位置は JS（placeColumns）が style の CSS 変数
+   （--row --c --top-hw --top-n --ar、空白の要素は --s0 --n0 --s1 --n1）に数だけ入れ、
+   寸法はここの calc がぴったり出す（色や寸法の値は JS から入れない）。
+   --col は登録しない custom property なので、cqw は使う側（子）で .gallery の幅として解ける。
+   48rem は --breakpoint-md と同値（@media の中では theme 変数を使えない）。
+   ------------------------------------------------------------- */
+.gallery {
+  position: relative;
+  container-type: inline-size;
+  --col: calc((100cqw - var(--spacing-gap)) / 2);
+}
+.gallery-tile {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+@media (width < 48rem) {
+  .gallery {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-vgap);
+  }
+  .gallery-spacer {
+    display: none;
+  }
+}
+@media (width >= 48rem) {
+  .gallery {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gallery-tile {
+    position: absolute;
+    grid-row-start: var(--row);
+    width: var(--col);
+    top: calc(
+      var(--top-hw) * var(--col) + var(--top-n) * var(--spacing-vgap)
+    );
+    left: calc(var(--c) * (var(--col) + var(--spacing-gap)));
+  }
+  .gallery-spacer {
+    grid-row-start: var(--row);
+    height: max(
+      calc(var(--s0) * var(--col) + (var(--n0) - 1) * var(--spacing-vgap)),
+      calc(var(--s1) * var(--col) + (var(--n1) - 1) * var(--spacing-vgap))
+    );
+  }
+  .gallery-panel {
+    grid-row-start: 2;
+    margin-block: var(--spacing-vgap);
+  }
+}
+
+/* HF component entrance motions (Modal / Toast / Drawer). */
+@keyframes hfFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes hfToast {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+/* Products インライン展開エリアの入場(hf-products 由来)。 */
+@keyframes hfExpand {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* 本人ドロワーの入場。OwnerMenu が参照していたが定義が無く、
+   アニメーションが無音で効いていなかった（DESIGN-IMPL で復元）。 */
+@keyframes hfSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
