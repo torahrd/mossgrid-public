@@ -5,6 +5,7 @@
 // inline style は <Img/> の tone 注入（CSS custom property 2 本）だけに限る
 // —— hex をコンポーネントへ散らさないため。
 
+import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -193,6 +194,7 @@ export function Wordmark({ size = "h3" }: WordmarkProps) {
 }
 
 // ── Anon slim top nav (wordmark) — mock `.anon-h` ──
+// 右の「ログイン」は /login へのリンク。当たり判定は before の見えない箱で縦に広げる(字の箱は変えない)。
 interface AnonNavProps {
   login?: boolean;
 }
@@ -201,9 +203,12 @@ export function AnonNav({ login }: AnonNavProps) {
     <div className="flex flex-none items-baseline justify-between bg-paper px-side pt-hdr-top">
       <Wordmark />
       {login && (
-        <span className="font-latin text-nav font-normal tracking-latin text-ink">
+        <Link
+          href="/login"
+          className="relative font-latin text-nav font-normal tracking-latin text-ink no-underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        >
           ログイン
-        </span>
+        </Link>
       )}
     </div>
   );

@@ -17,8 +17,9 @@
  * 包括 CSP:request ごとに nonce を作り、CSP を request ヘッダ
  * (Next が描画中に nonce を読む)と全応答(redirect を含む)に付ける。値は
  * `src/lib/security/csp.ts`。`next.config.ts` には CSP を置かない。matcher が外す path
- * (`_next/static/` 配下・`_next/image`・`favicon.ico`・`sitemap.xml`・`robots.txt`)は完全一致で、
- * HTML の文書にならないので CSP を付けない。除外を前方一致にすると `robots.txt1` のような
+ * (`_next/static/` 配下・`favicon.ico`・`sitemap.xml`・`robots.txt`)は完全一致で、
+ * HTML の文書にならないので CSP を付けない。`/_next/image` は画像最適化を切ってあり Next の 404 の
+ * HTML になるので、除外せず CSP を付ける。除外を前方一致にすると `robots.txt1` のような
  * 登録できる slug の公開ページが proxy を外れ CSP が付かない。
  *
  * 認可は proxy 単独に依存しない(proxy.md L213-215):Server Function は対象 path への POST
@@ -126,7 +127,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 /**
- * matcher: 静的アセット・画像最適化・metadata ファイルを**完全一致**(末尾固定・`.` はエスケープ)で
+ * matcher: 静的アセット・metadata ファイルを**完全一致**(末尾固定・`.` はエスケープ)で
  * 除外し、それ以外の全 path で実行。
  *
  * `/[slug]` は未列挙通過の公開面。`/api/*` `/auth/callback` も通過扱いだが、cookie refresh を効かせる
@@ -135,6 +136,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
  */
 export const config = {
   matcher: [
-    "/((?!_next/static/|_next/image$|favicon\\.ico$|sitemap\\.xml$|robots\\.txt$).*)",
+    "/((?!_next/static/|favicon\\.ico$|sitemap\\.xml$|robots\\.txt$).*)",
   ],
 };

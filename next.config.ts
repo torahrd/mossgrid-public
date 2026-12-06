@@ -1,16 +1,11 @@
 import type { NextConfig } from "next";
 
 /**
- * Next.js 設定(Next 16.2.6)。
+ * Next.js 設定(Next 16.4.6)。
  *
- * - images.remotePatterns: Instagram CDN 直リンク(§11)。投稿画像・プロフィール画像は
- *   クライアントが直接 IG CDN へ取得する前提。`next/image` の最適化を使う場合に備え
- *   allow-list を設定する(投稿/アバターは per-Image `unoptimized`)。グローバル
- *   `images.unoptimized` は設定しない。
- *   ホスト名は IG CDN の `scontent*.cdninstagram.com` 系(投稿画像)と、プロフィール画像で
- *   観測される `*.fbcdn.net` 系(B7・About アバター)を、ワイルドカード
- *   `**.cdninstagram.com` / `**.fbcdn.net`(Next の `**` = 先頭サブドメイン任意段数)で網羅する。
- *   実 CDN ホスト形の最終確定は実際の token を使った確認で行う。
+ * - images.unoptimized: 画像は IG CDN への直リンクで、画像最適化の口(`/_next/image`)は使わないので
+ *   閉じる(外のホストの画像を変換・取得させない)。`<Image>` 側の `unoptimized` も残す。
+ *   CDN のホストを許す所は CSP の img-src・media-src(`src/lib/security/csp.ts`)だけ。
  * - headers(): 全ルートに以下を付与(§11/§12)。
  *   - Referrer-Policy(§11)。CSP はここに置かない: `src/proxy.ts`(`src/lib/security/csp.ts`)が
  *     request ごとの nonce で付ける。ここにも置くと応答に CSP が 2 本並ぶ。
@@ -30,18 +25,9 @@ const nextConfig: NextConfig = {
   // 恐れがある。「既定で検索に出さない」方針を crawler 任せにしないため。
   // 公式: nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots (型は RegExp・`/.*/` で streaming metadata 無効)。
   htmlLimitedBots: /.*/,
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "**.cdninstagram.com",
-      },
-      {
-        protocol: "https",
-        hostname: "**.fbcdn.net",
-      },
-    ],
-  },
+  // 製品は画像の最適化を使わず、`<Image>` は全部 IG CDN への直リンク。最適化の口(`/_next/image`)を
+  // 閉じて、外から変換と取得をさせない。remotePatterns は置かない(最適化を使わないので要らない)。
+  images: { unoptimized: true },
   async headers() {
     return [
       {
