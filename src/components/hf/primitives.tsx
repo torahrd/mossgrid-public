@@ -6,7 +6,7 @@
 // —— hex をコンポーネントへ散らさないため。
 
 import Link from "next/link";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -348,6 +348,7 @@ export function Notice({
 // - mutedPlain: 字 text-ink-muted・下線なし(「← メール入力へ戻る」)。
 // - drawerClose: 本人メニューのドロワーの「閉じる」(右の余白 -mr-2.5)。
 // - dialogClose: モーダルの「閉じる」(右の余白 -mr-2・flex-none)。
+// - workClose: 作品の専用の画面の「close」(英字・下線は hover の時だけ・当たり判定は before の見えない箱で広げる)。
 // onClick を受けるので、client の部品から使う。属性は type・disabled・aria-label・data-testid・class の順で出す。
 const TEXT_BUTTON = {
   ink: "inline-flex min-h-11 flex-none items-center font-ui text-small text-ink underline decoration-ink underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
@@ -359,6 +360,8 @@ const TEXT_BUTTON = {
     "-mr-2.5 flex min-h-11 min-w-11 items-center justify-center px-2 font-ui text-small tracking-jp text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
   dialogClose:
     "-mr-2 flex min-h-11 min-w-11 flex-none items-center justify-center px-2 font-ui text-small tracking-jp text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
+  workClose:
+    "relative border-b border-transparent py-2 font-latin text-body font-normal tracking-latin text-ink before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
 } as const;
 
 export type TextButtonVariant = keyof typeof TEXT_BUTTON;
@@ -370,6 +373,7 @@ export function TextButton({
   disabled,
   ariaLabel,
   testId,
+  ref,
   children,
 }: {
   variant: TextButtonVariant;
@@ -379,10 +383,13 @@ export function TextButton({
   /** 見える字と別の読み上げの名前が要る時だけ渡す。 */
   ariaLabel?: string;
   testId?: string;
+  /** focus を移す先に使う時だけ渡す(React 19 は関数の部品が ref を props で受ける)。 */
+  ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }) {
   return (
     <button
+      ref={ref}
       type={type}
       onClick={onClick}
       disabled={disabled}

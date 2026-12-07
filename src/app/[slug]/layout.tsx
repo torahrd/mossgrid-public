@@ -16,7 +16,7 @@ import { OwnerDeliveryNotice } from "@/components/portfolio/OwnerDeliveryNotice"
 import { PortfolioFooter } from "@/components/portfolio/PortfolioFooter";
 import { PortfolioHeader } from "@/components/portfolio/PortfolioHeader";
 import { loadOwnerSettings } from "@/lib/portfolio/load-owner-settings";
-import { isOwner, loadPortfolioHeader } from "@/lib/portfolio/load-portfolio";
+import { loadPortfolioHeader, whenOwner } from "@/lib/portfolio/load-portfolio";
 import { isReservedSlug } from "@/lib/setup/reserved-slugs";
 import { validateSlugFormat } from "@/lib/setup/slug";
 
@@ -30,13 +30,16 @@ export default async function PortfolioLayout({
   const { slug } = await params;
   if (!validateSlugFormat(slug).ok || isReservedSlug(slug)) notFound();
 
-  const header = await loadPortfolioHeader(slug);
+  // ヘッダーの読みと「本人の判定 → 本人メニュー設定」を同時に始める(待ちを重ねる。2026-12-07 response-speed-2)。
+  // 本人メニュー設定は **owner 時のみ** 取得(非 owner では本人 RLS 読取を一切しない = `whenOwner` が守る)。
+  const [header, ownerPart] = await Promise.all([
+    loadPortfolioHeader(slug),
+    whenOwner(slug, () => loadOwnerSettings(slug)),
+  ]);
   if (header === null) notFound();
 
-  const owner = await isOwner(slug);
-
-  // 本人メニュー設定は **owner 時のみ** 取得(非 owner では本人 RLS 読取を一切しない)。
-  const ownerSettings = owner ? await loadOwnerSettings(slug) : null;
+  const owner = ownerPart.owner;
+  const ownerSettings = ownerPart.value;
 
   // 退会の再確認が失敗して戻ったか(本人のときだけ読む。cookie は Max-Age=30 で消える。LP のトーストと同じ扱い)。
   const deletionReauthFailed =

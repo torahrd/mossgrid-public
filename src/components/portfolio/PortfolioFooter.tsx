@@ -30,7 +30,7 @@ interface PortfolioFooterProps {
 
 export function PortfolioFooter({ name, owner }: PortfolioFooterProps) {
   return (
-    <footer className="mt-ftr-top flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 bg-paper px-side pb-[clamp(28px,3.1vw,60px)] font-latin text-small font-normal tracking-latin text-ink-muted">
+    <footer data-portfolio-footer="" className="mt-ftr-top flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 bg-paper px-side pb-[clamp(28px,3.1vw,60px)] font-latin text-small font-normal tracking-latin text-ink-muted">
       <span>© {name}</span>
 
       <nav

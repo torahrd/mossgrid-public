@@ -8,6 +8,7 @@
 // 文言は `@/lib/portfolio/account-notice-copy` の定数 1 か所。
 // 後から現れる知らせではなく、開いた時から出ている文なので role は付けない
 // (ボタンを持つ枠に role="status" を付けると、ダイアログの背景の inert を免れる。src/lib/a11y/inert-scope.ts)。
+// 外側の div の data-gallery-notice は、作品の専用の画面が開いている間だけ隠す印(globals.css の :has())。
 // Server Component(状態を持たない。「閉じる」だけが client)。他の種類の知らせを足す時は、ここに種類ごとの描き分けを足す。
 
 import { IgButton } from "@/components/anon/IgButton";
@@ -26,7 +27,7 @@ export function OwnerAccountNotice({ notice }: { notice: OwnerAccountNoticeData 
 
   if (notice.kind === "restored") {
     return (
-      <div className="flex-none bg-paper px-side pt-4">
+      <div data-gallery-notice="" className="flex-none bg-paper px-side pt-4">
         <div data-testid="owner-restore-notice">
           <Notice tone="warning" mark="tight" compact="tight" text="smallLoose">
             <PhraseText phrases={restoredNoticePhrases(notice.backupAt)} />
@@ -40,7 +41,7 @@ export function OwnerAccountNotice({ notice }: { notice: OwnerAccountNoticeData 
   if (notice.kind !== "deauthorized") return null;
   const sentences = deauthorizedNoticePhrases(notice.purgeDate);
   return (
-    <div className="flex-none bg-paper px-side pt-4">
+    <div data-gallery-notice="" className="flex-none bg-paper px-side pt-4">
       <div data-testid="owner-account-notice">
         <Notice
           tone="quiet"

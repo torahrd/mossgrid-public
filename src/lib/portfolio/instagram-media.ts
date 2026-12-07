@@ -12,14 +12,14 @@
  * - 表示に必要な最小限のみ抽出する(§20.2: グリッドは画像のみ。タイトル欄は
  *   IG に存在しないため持たない)。
  * - カテゴリ(キャプションの最初の `#` タグ)は廃止した(分類の画面が無いため)。
- * - 展開キャプション(§19.3): 末尾に連続するハッシュタグ群のみ除去、本文中の `#` は残す。
+ * - 作品の専用の画面の本文(§19.3): 末尾に連続するハッシュタグ群のみ除去、本文中の `#` は残す。
  */
 
 /** IG media type(§20.2 / Instagram Media `media_type`)。 */
 export type MediaType = "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";
 
 /**
- * 展開パネルの 1 枚。静止画と再生 URL を別項目に分け、mp4 が `<img>` に入る
+ * 作品の専用の画面の 1 枚。静止画と再生 URL を別項目に分け、mp4 が `<img>` に入る
  * 形を型で防ぐ。2 つの形は同じ 3 項目を持つ(`slide.kind` と `slide.imageUrl` を共通に読める)。
  * - IMAGE: `imageUrl` は必ず非 null、`videoUrl` は null。
  * - VIDEO: `imageUrl`(= `thumbnail_url`)と `videoUrl`(= `media_url`)のどちらかは非 null
@@ -32,11 +32,11 @@ export type Slide =
 /**
  * 画面が扱う 1 作品の正規化済み表現。
  *
- * - `slides`: 一覧では `slides[0].imageUrl`(静止画)のみ表示、展開時にカルーセルで全枚を
+ * - `slides`: 一覧では `slides[0].imageUrl`(静止画)のみ表示、専用の画面で全枚を縦に
  *   閲覧(§19.3)。枚の作り方は {@link buildSlides}。1 枚も得られない作品は呼び出し側で
  *   skip 済(空にしない)。
  * - `year`: timestamp 由来の 4 桁年(§20.2)。抽出不能時は空文字。タイルの名前「<年> の作品を開く」に使う。
- * - `caption`: 生キャプション(展開時に `stripTrailingHashtags` で末尾タグ群を除去して本文表示)。
+ * - `caption`: 生キャプション(専用の画面の本文は `stripTrailingHashtags` で末尾タグ群を除去して表示)。
  */
 export interface Work {
   id: string;
@@ -206,7 +206,7 @@ export function extractYear(timestamp: unknown): string {
 }
 
 /**
- * 展開キャプションの本文化:末尾に連続するハッシュタグ群のみ除去する(S-2)。
+ * 専用の画面の本文化:末尾に連続するハッシュタグ群のみ除去する(S-2)。
  *
  * - 末尾の「(空白を挟んだ)`#タグ` の連なり」を末尾からまとめて落とす。
  * - 本文中に混ざる `#` はそのまま本文として残す。
@@ -216,23 +216,4 @@ export function stripTrailingHashtags(caption: string): string {
   // 末尾の「空白* (#非空白+ 空白*)+」を 1 度だけ除去する。
   const stripped = caption.replace(/(?:\s*#[^\s#]+)+\s*$/u, "");
   return stripped.trim();
-}
-
-/**
- * カルーセルの表示インデックスを `[0, total)` へ折り返す(展開パネルの ‹ › と矢印キー用)。
- *
- * `‹` は index を無制限に減らし `›` は無制限に増やすので、負値も `total` 超過も来る。
- * JS の `%` は被除数の符号を残すため、`((i % n) + n) % n` で正の剰余にする。
- *
- * - `total <= 0`(`slides` が空)→ 0。参照は呼び出し側で `undefined` になるので描画しない。
- * - 非有限値(NaN / Infinity)→ 0(防御。例外を出さない)。
- * - 小数は `Math.trunc` で 0 方向へ丸める。
- */
-export function wrapIndex(index: number, total: number): number {
-  if (!Number.isFinite(total) || total <= 0) return 0;
-  if (!Number.isFinite(index)) return 0;
-  const size = Math.trunc(total);
-  if (size <= 0) return 0;
-  const i = Math.trunc(index);
-  return ((i % size) + size) % size;
 }

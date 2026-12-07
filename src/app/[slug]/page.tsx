@@ -19,7 +19,7 @@ import { notFound } from "next/navigation";
 import { OwnerAccountNotice } from "@/components/portfolio/OwnerAccountNotice";
 import { ProductsView } from "@/components/portfolio/ProductsView";
 import { loadOwnerAccountNotice } from "@/lib/portfolio/load-owner-account-notice";
-import { isOwner, loadPortfolioMedia } from "@/lib/portfolio/load-portfolio";
+import { loadPortfolioMedia, whenOwner } from "@/lib/portfolio/load-portfolio";
 import { galleryStateFor } from "@/lib/portfolio/owner-account-notice";
 import { SHARE_COPY } from "@/lib/portfolio/share-copy";
 import { portfolioMetadata } from "@/lib/portfolio/share-metadata";
@@ -46,12 +46,16 @@ export default async function ProductsPage({
   const { slug } = await params;
   if (!validateSlugFormat(slug).ok || isReservedSlug(slug)) notFound();
 
-  const media = await loadPortfolioMedia(slug);
+  // 作品の読みと「本人の判定 → 本人の知らせ」を同時に始める(待ちを重ねる。2026-12-07 response-speed-2)。
+  // 本人かは claim を見るだけで DB へ行かない。本人の時だけ状態を読む(訪問者・他人のセッションは読まない = `whenOwner` が守る)。
+  const [media, ownerPart] = await Promise.all([
+    loadPortfolioMedia(slug),
+    whenOwner(slug, () => loadOwnerAccountNotice()),
+  ]);
   if (media === null) notFound();
 
-  // 本人かを見て(claim を見るだけで DB へ行かない)、本人なら状態を読む(訪問者・他人のセッションは読まない)。
-  const owner = await isOwner(slug);
-  const notice = owner ? await loadOwnerAccountNotice() : null;
+  const owner = ownerPart.owner;
+  const notice = ownerPart.value;
 
   // revoked / upstream_error は同一 γ(updating)に畳む(S-3)。本人で reauth_required の時だけ reauth。
   const state = galleryStateFor(media, owner, notice);

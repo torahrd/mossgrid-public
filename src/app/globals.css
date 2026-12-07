@@ -147,7 +147,7 @@ html[data-dialog-open] {
 /* -------------------------------------------------------------
    gallery（ProductsView）の 2 列配置。出所 = spec §20.2。
    DOM は作品の順に平ら。2 列の位置は JS（placeColumns）が style の CSS 変数
-   （--row --c --top-hw --top-n --ar、空白の要素は --s0 --n0 --s1 --n1）に数だけ入れ、
+   （--c --top-hw --top-n --ar、空白の要素は --s0 --n0 --s1 --n1）に数だけ入れ、
    寸法はここの calc がぴったり出す（色や寸法の値は JS から入れない）。
    --col は登録しない custom property なので、cqw は使う側（子）で .gallery の幅として解ける。
    48rem は --breakpoint-md と同値（@media の中では theme 変数を使えない）。
@@ -179,7 +179,7 @@ html[data-dialog-open] {
   }
   .gallery-tile {
     position: absolute;
-    grid-row-start: var(--row);
+    grid-row-start: 1;
     width: var(--col);
     top: calc(
       var(--top-hw) * var(--col) + var(--top-n) * var(--spacing-vgap)
@@ -187,16 +187,18 @@ html[data-dialog-open] {
     left: calc(var(--c) * (var(--col) + var(--spacing-gap)));
   }
   .gallery-spacer {
-    grid-row-start: var(--row);
+    grid-row-start: 1;
     height: max(
       calc(var(--s0) * var(--col) + (var(--n0) - 1) * var(--spacing-vgap)),
       calc(var(--s1) * var(--col) + (var(--n1) - 1) * var(--spacing-vgap))
     );
   }
-  .gallery-panel {
-    grid-row-start: 2;
-    margin-block: var(--spacing-vgap);
-  }
+}
+
+/* 作品の専用の画面(ProductsView の WorkScreen)が文書にある間は、フッターと gallery の上の本人の知らせを隠す。
+   状態を持たない(画面が消えれば効かなくなる)。 */
+body:has([data-work-screen]) :is([data-portfolio-footer], [data-gallery-notice]) {
+  display: none;
 }
 
 /* HF component entrance motions (Modal / Toast / Drawer). */
@@ -216,17 +218,6 @@ html[data-dialog-open] {
   to {
     opacity: 1;
     transform: translate(-50%, 0);
-  }
-}
-/* Products インライン展開エリアの入場(hf-products 由来)。 */
-@keyframes hfExpand {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 /* 本人ドロワーの入場。OwnerMenu が参照していたが定義が無く、

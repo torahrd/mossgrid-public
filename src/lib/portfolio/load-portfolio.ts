@@ -111,3 +111,22 @@ export async function isOwner(slug: string): Promise<boolean> {
   const { urlSlug } = extractAuthClaims(data?.claims ?? null);
   return urlSlug !== "" && urlSlug === slug;
 }
+
+/**
+ * 本人の時だけ `load` を呼ぶ(本人でない時は呼ばない)。
+ *
+ * 「本人でない時は本人の行を読まない」決まり(spec §6)を、読みを同時に始める形にしても 1 か所で守る
+ * ための関数。`isOwner(slug)` を待ち、false なら `load` を呼ばずに `{ owner: false, value: null }`、
+ * true なら `{ owner: true, value: await load() }` を返す。layout / page は、ヘッダーや作品の読みと
+ * この関数の呼び出しを `Promise.all` に並べて、本人の判定の待ちを他の読みと重ねる。
+ *
+ * @param slug - 表示中の url_slug。
+ * @param load - 本人の行を読む関数(本人でなければ呼ばれない)。
+ */
+export async function whenOwner<T>(
+  slug: string,
+  load: () => Promise<T>,
+): Promise<{ owner: boolean; value: T | null }> {
+  if (!(await isOwner(slug))) return { owner: false, value: null };
+  return { owner: true, value: await load() };
+}

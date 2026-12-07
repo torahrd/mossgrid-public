@@ -43,35 +43,45 @@ export interface AboutData {
  * slug から About 画面の全データを取得する。
  *
  * テキストは anon 公開 VIEW、アバターは Service Role + token で取得する(上記アクセスパス)。
- * slug 行が無ければ null(呼び出し側で notFound())。
+ * 2 つの道筋と公開 VIEW 3 本は同時に始める。slug 行が無ければ null(呼び出し側で notFound())。
  *
  * @param slug - URL slug。
  * @returns 整形済み {@link AboutData}、存在しない slug は null。
  */
 export async function loadAboutData(slug: string): Promise<AboutData | null> {
-  const supabase = await createClient();
-
-  // 公開プロフィール(テキスト)。行が無ければ存在しない slug。
-  const { data: profile } = await supabase
-    .from("profiles_public")
-    .select("bio, display_name, display_name_en, headline")
-    .eq("url_slug", slug)
-    .maybeSingle();
+  // 2 つの道筋を同時に始める(待ちの往復を重ねない。2026-12-07 response-speed-2)。
+  // - テキスト: `createClient()`(合言葉の読み 1 往復)→ 公開 VIEW 3 本(互いに依らないので同時)。
+  // - アバター: Service Role(合言葉に依らない)で admin の行 → token → 使い回し。
+  // 全部が揃った後で、profile 行が無ければ null(アバターが取れていても返さない)。
+  const [texts, avatarUrl] = await Promise.all([
+    (async () => {
+      const supabase = await createClient();
+      return Promise.all([
+        // 公開プロフィール(テキスト)。行が無ければ存在しない slug。
+        supabase
+          .from("profiles_public")
+          .select("bio, display_name, display_name_en, headline")
+          .eq("url_slug", slug)
+          .maybeSingle(),
+        // 経歴(year desc nulls last)。VIEW は url_slug で join 済。
+        supabase
+          .from("profile_biography_public")
+          .select("year, category, content")
+          .eq("url_slug", slug)
+          .order("year", { ascending: false, nullsFirst: false }),
+        // リンク(display_order asc)。
+        supabase
+          .from("profile_links_public")
+          .select("label, url")
+          .eq("url_slug", slug)
+          .order("display_order", { ascending: true }),
+      ]);
+    })(),
+    loadAvatarUrl(slug),
+  ]);
+  const [{ data: profile }, { data: bioRows }, { data: linkRows }] = texts;
 
   if (profile === null) return null;
-
-  // 経歴(year desc nulls last)・リンク(display_order asc)。VIEW は url_slug で join 済。
-  const { data: bioRows } = await supabase
-    .from("profile_biography_public")
-    .select("year, category, content")
-    .eq("url_slug", slug)
-    .order("year", { ascending: false, nullsFirst: false });
-
-  const { data: linkRows } = await supabase
-    .from("profile_links_public")
-    .select("label, url")
-    .eq("url_slug", slug)
-    .order("display_order", { ascending: true });
 
   const biography = (bioRows ?? []).map((r) => ({
     year: r.year,
@@ -94,7 +104,7 @@ export async function loadAboutData(slug: string): Promise<AboutData | null> {
       displayNameEn: profile.display_name_en,
       headline: profile.headline,
     },
-    avatarUrl: await loadAvatarUrl(slug),
+    avatarUrl,
   };
 }
 

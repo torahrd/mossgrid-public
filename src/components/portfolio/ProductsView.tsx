@@ -13,13 +13,16 @@
 //   2 列の位置は placeColumns(JS)が決め、寸法は globals.css の `.gallery-*`(calc)がぴったり出す。
 //   スマホ(< 48rem)は配置を外すだけで 1 列。
 //   損(列ごとの入れ物にしない理由): 列ごとの親にすると、1 列のときの読み上げ・Tab の順が作品の順と変わり、
-//   開閉や後ろの作品への切り替えでタイルが作り直されて、押したボタンのフォーカスが body へ落ちる。
+//   専用の画面を開いて戻るたびにタイルが作り直されて、押したボタンのフォーカスが body へ落ちる。
 // - タイル = slides[0].imageUrl(静止画。動画の枚も thumbnail_url)(next/image unoptimized)。年・OPEN の札・角丸・外枠は無い。
 //   名前は「<年> の作品を開く」。損: 年を外すとボタンの名前が空になり、どの作品か区別できない。
 // - 動画の印(B 再生時間): カバーが動画のタイルの右上に `m:ss`。取れない間・失敗・著作権音源(videoUrl なし)は ▶。
-// - インライン展開: k 番目を開くと、0..k は上の段(--row: 1)、k+1.. は下の段(--row: 3)。パネルは DOM ではタイル k の
-//   直後の兄弟(key は作品 id)で、幅を変えても作り直されない。カルーセルで全枚閲覧
-//   (表示中の枚が動画なら <video controls> で再生)。キャプションは stripTrailingHashtags の本文のみ。
+// - 作品の専用の画面: タイルを押すと、同じ URL のまま履歴に 1 つ積み、一覧を `hidden` で隠して専用の画面を出す
+//   (`WorkScreen`)。ヘッダーはそのまま、フッターと本人の知らせは CSS(`:has()`)で隠す。画面は全部の枚を縦 1 列に並べ、
+//   その後に年と本文(stripTrailingHashtags)。動画は <video controls> で再生。
+//   一覧は作り直さない(タイル・読んだ画像・縦横比・動画の長さがそのまま残る)。戻る(close・ブラウザの戻る・ヘッダーの
+//   gallery と作家名のリンク)で一覧の押した位置・押したタイルへ戻る。開いている印は履歴の state(mgWork・mgListY)で、
+//   再読み込み・進む・別のページからの戻りでは、印を読んで開き直す(履歴は積み増さない)。作品ごとの URL は持たない。
 // - γ(失効/障害): revoked と upstream_error は同一文言「現在作品を更新中です」(S-3)。
 //   ただし本人で reauth_required の時だけ、γ の代わりに知らせ(ReauthPanel)とボタンを出す。
 // - 0 件(連携済・投稿なし): 控えめメッセージ(S-4。γ とは区別)。
@@ -27,21 +30,17 @@
 // 画像と動画のバイナリは IG CDN へ直リンク取得(unoptimized、§11)。token はここに渡らない(SEC-2)。
 
 import Image from "next/image";
-import { useId, useRef, useState } from "react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, RefObject } from "react";
 
 import { IgButton } from "@/components/anon/IgButton";
-import { Caption, Notice } from "@/components/hf";
+import { Caption, Notice, TextButton } from "@/components/hf";
 import { PhraseText } from "@/components/portfolio/PhraseText";
 import { useVideoDuration } from "@/components/portfolio/use-video-duration";
 import { REAUTH_NOTICE_PHRASES } from "@/lib/portfolio/account-notice-copy";
 import { formatDuration, normalizeHw, placeColumns } from "@/lib/portfolio/gallery-layout";
 import type { ColumnLayout } from "@/lib/portfolio/gallery-layout";
-import {
-  stripTrailingHashtags,
-  wrapIndex,
-  type Work,
-} from "@/lib/portfolio/instagram-media";
+import { stripTrailingHashtags, type Work } from "@/lib/portfolio/instagram-media";
 import { cn } from "@/lib/utils";
 
 export type ProductsState =
@@ -70,12 +69,16 @@ export function ProductsView({ state }: ProductsViewProps) {
     <div
       id={PRODUCTS_VIEW_ID}
       tabIndex={-1}
-      className="flex-1 px-side pt-main-top focus-visible:outline-none"
+      className="flex-1 px-side focus-visible:outline-none"
     >
       {state.kind === "updating" ? (
-        <UpdatingPanel />
+        <div className="pt-main-top">
+          <UpdatingPanel />
+        </div>
       ) : state.kind === "reauth" ? (
-        <ReauthPanel />
+        <div className="pt-main-top">
+          <ReauthPanel />
+        </div>
       ) : (
         <Grid works={state.works} />
       )}
@@ -127,14 +130,13 @@ function EmptyState() {
 }
 
 /** 列の合計 → 空白の要素に渡す CSS 変数。列が空なら s = 0・n = 1(高さ 0)。 */
-function spacerVars(layout: ColumnLayout, row: 1 | 3): CSSProperties {
+function spacerVars(layout: ColumnLayout): CSSProperties {
   const c0 = layout.columns[0];
   const c1 = layout.columns[1];
   const s = (c: { sumHw: number; count: number } | undefined) => c?.sumHw ?? 0;
   const n = (c: { sumHw: number; count: number } | undefined) =>
     c && c.count > 0 ? c.count : 1;
   return {
-    "--row": row,
     "--s0": s(c0),
     "--n0": n(c0),
     "--s1": s(c1),
@@ -142,26 +144,177 @@ function spacerVars(layout: ColumnLayout, row: 1 | 3): CSSProperties {
   } as CSSProperties;
 }
 
-/** 連携済グリッド(0 件含む)。 */
+/**
+ * 履歴の state に載せる「作品の専用の画面が開いている」印。
+ * mgWork = 開いている作品の id、mgListY = 開く前の一覧の scrollY。URL は変えない。
+ * mgWorkY = close で閉じた時の作品の画面の scrollY(進むで開き直す時に戻す値。戻した後は外す)。
+ */
+function readWorkMark(): { id: string; listY: number | null; workY: number | null } | null {
+  const st: unknown = window.history.state;
+  if (typeof st !== "object" || st === null) return null;
+  const id = (st as { mgWork?: unknown }).mgWork;
+  if (typeof id !== "string") return null;
+  const y = (st as { mgListY?: unknown }).mgListY;
+  const wy = (st as { mgWorkY?: unknown }).mgWorkY;
+  return {
+    id,
+    listY: typeof y === "number" && Number.isFinite(y) ? y : null,
+    workY: typeof wy === "number" && Number.isFinite(wy) ? wy : null,
+  };
+}
+
+/** 連携済グリッド(0 件含む)と、作品の専用の画面。 */
 function Grid({ works }: { works: Work[] }) {
-  const [exp, setExp] = useState<number | null>(null);
-  // 展開中の作品の表示位置。Grid が持つ(タイルにフォーカスがある状態からも矢印キーで送れる)。
-  // 別の作品を開く・切り替えるときは 0 に戻す(常に先頭の画像から。§19.3 / §20.2)。
-  const [ci, setCi] = useState(0);
+  // 開いている作品の id(null = 一覧)。作品が works から消えた時は描画の時に引き直し、一覧を出す。
+  const [openId, setOpenId] = useState<string | null>(null);
   const [ratios, setRatios] = useState<Record<string, Ratio>>({});
-  // 展開パネルの id(展開中のタイルが aria-controls で指す)。
-  // 展開は**インライン固定・非モーダル**のまま(spec §20.2)。トラップは掛けない。
-  const panelId = useId();
-  // 閉じたときのフォーカス復帰先。タイルは作り直されないので DOM 要素はそのまま残る。
-  const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  // 閉じたときのフォーカス復帰先(作品の id → タイル)。一覧は作り直されないので DOM 要素はそのまま残る。
+  const tileRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  // 開く前の一覧の scrollY(戻る時に戻す値。履歴の state にも入れる)。
+  const listY = useRef(0);
+  // タイルを押して開いた時だけ true(専用の画面はヘッダーから見せる)。開き直しでは 0 にしない。
+  const scrollTopOnOpen = useRef(false);
+  // 再読み込み・別のページからの戻りで開き直した時 true(一覧が作り直されて高さが変わりうる)。
+  const reopened = useRef(false);
+  const prevOpenId = useRef<string | null>(null);
+  const markRead = useRef(false);
+  // 読めた枚の縦横比(キー = `作品の id:枚の番号`・値 = 幅 / 高さ)。専用の画面は閉じると作り直されるので、
+  // 開き直しの仮の箱(読めるまでの高さ)をこの比にする。損: 正方形の箱から始めると、進むで戻した位置が、読めた後に上の枚の高さの分だけずれる。
+  const slideRatios = useRef<Map<string, number>>(new Map());
 
-  if (works.length === 0) return <EmptyState />;
+  const openWork = openId === null ? undefined : works.find((w) => w.id === openId);
+  const openWorkId = openWork?.id ?? null;
 
-  const hws = works.map((w) => ratios[w.id]?.hw);
-  // 上の段 = 0..k(閉じているときは全部)、下の段 = k+1..(両列 0 から置き直す)。
-  const splitAt = exp === null ? works.length : exp + 1;
-  const top = placeColumns(hws.slice(0, splitAt));
-  const bottom = exp === null ? null : placeColumns(hws.slice(splitAt));
+  /**
+   * 閉じる(close・ヘッダーのリンクが同じ物を呼ぶ)。状態はこの click の中で閉じ、印があれば履歴も 1 つ戻す(無ければ戻さない)。
+   * 履歴を戻した後の popstate は、すでに閉じている状態をもう一度閉じるだけ。
+   * 損: popstate を待って閉じると、閉じた状態が click の後の別の task で入り、click のすぐ後の描画の枠に間に合わず 1 フレーム遅れる。
+   * 閉じる前の作品の画面の scrollY を、作品の画面の履歴の項目(mgWorkY)に入れる。損: 入れないと、close で戻った後に進むで、読んでいた位置を失う。
+   */
+  const closeWork = useCallback(() => {
+    const mark = readWorkMark();
+    if (mark !== null) {
+      window.history.replaceState(
+        { ...(window.history.state as object), mgWorkY: window.scrollY },
+        "",
+      );
+    }
+    setOpenId(null);
+    if (mark !== null) window.history.back();
+  }, []);
+
+  // 開き直し(再読み込み・別のページからの戻り): 一覧の入れ物が mount した commit(描画の前)に、履歴の印を 1 回だけ読む。
+  // useState の初期値では読まない(サーバの HTML は一覧なので hydrate が食い違う)。useEffect でも読まない
+  // (戻りで一覧が 1 フレーム描かれてから替わる)。effect 本体の setState を避けるため、callback ref で読む。履歴には積まない。
+  const readMarkOnMount = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el === null || markRead.current) return;
+      markRead.current = true;
+      const mark = readWorkMark();
+      if (mark === null || !works.some((w) => w.id === mark.id)) return;
+      if (mark.listY !== null) listY.current = mark.listY;
+      reopened.current = true;
+      setOpenId(mark.id);
+    },
+    [works],
+  );
+
+  // ブラウザの戻る・進む: 履歴の印で開閉する。履歴には積まない。
+  useEffect(() => {
+    const onPop = () => {
+      const mark = readWorkMark();
+      if (mark !== null && works.some((w) => w.id === mark.id)) {
+        if (mark.listY !== null) listY.current = mark.listY;
+        // close で閉じた後に進むで開き直す時は、閉じる前の作品の画面の scrollY(mgWorkY)へ戻す。作品の画面の履歴の項目には、
+        // close で閉じた時の一覧の scrollY がブラウザの復元用に残っていて、popstate の後にその値へ復元されるので、復元の後(次の描画の前)に戻す。
+        // 損: 戻さないと、作品の画面が下の方の位置から開き、読んでいた位置を失う。
+        // 値が無い時(ブラウザの戻る → 進む)は、ブラウザの復元に任せる(閉じる前の作品の画面の位置をブラウザが覚えている)。
+        const workY = mark.workY;
+        if (workY !== null) {
+          const rest: Record<string, unknown> = { ...(window.history.state as object) };
+          delete rest.mgWorkY;
+          window.history.replaceState(rest, "");
+          requestAnimationFrame(() => {
+            if (document.querySelector("[data-work-screen]") !== null) {
+              window.scrollTo({ top: workY, behavior: "instant" });
+            }
+          });
+        }
+        setOpenId(mark.id);
+      } else {
+        setOpenId(null);
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [works]);
+
+  // 開いている間、Next が自前の replaceState(router.refresh など)で印を消したら戻す。
+  useEffect(() => {
+    if (openWorkId === null || readWorkMark() !== null) return;
+    const st: unknown = window.history.state;
+    const base = typeof st === "object" && st !== null ? st : {};
+    window.history.replaceState(
+      { ...base, mgWork: openWorkId, mgListY: listY.current },
+      "",
+    );
+  }, [openWorkId, works]);
+
+  // 開いている間、同じ場所へのリンク(ヘッダーの gallery・作家名)は「閉じる」にする。
+  // 横取りしないと、Link の移動が起きても専用の画面が開いたまま残る。
+  useEffect(() => {
+    if (openWorkId === null) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!(e.target instanceof Element)) return;
+      const a = e.target.closest("a[href]");
+      if (!(a instanceof HTMLAnchorElement)) return;
+      if ((a.target !== "" && a.target !== "_self") || a.hasAttribute("download")) return;
+      const to = new URL(a.href, window.location.href);
+      if (to.origin !== window.location.origin || to.pathname !== window.location.pathname) return;
+      e.preventDefault();
+      closeWork();
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [openWorkId, closeWork]);
+
+  // 開閉の後始末。描画の前(layout)に、スクロールと focus を合わせる。
+  useLayoutEffect(() => {
+    const prev = prevOpenId.current;
+    prevOpenId.current = openWorkId;
+    if (openWorkId !== null && prev === null) {
+      if (scrollTopOnOpen.current) window.scrollTo({ top: 0, behavior: "instant" });
+      scrollTopOnOpen.current = false;
+      closeRef.current?.focus({ preventScroll: true });
+    } else if (openWorkId === null && prev !== null) {
+      window.scrollTo({ top: listY.current, behavior: "instant" });
+      const tile = tileRefs.current.get(prev);
+      if (tile && tile.isConnected) {
+        // preventScroll: 復帰でスクロール位置を飛ばさない。
+        tile.focus({ preventScroll: true });
+        if (reopened.current) {
+          const r = tile.getBoundingClientRect();
+          if (r.bottom < 0 || r.top > window.innerHeight) {
+            tile.scrollIntoView({ block: "center" });
+          }
+        }
+      }
+      reopened.current = false;
+    }
+  }, [openWorkId]);
+
+  if (works.length === 0) {
+    return (
+      <div className="pt-main-top">
+        <EmptyState />
+      </div>
+    );
+  }
+
+  const placed = placeColumns(works.map((w) => ratios[w.id]?.hw));
 
   const onRatio = (id: string, w: number, h: number) => {
     if (!(w > 0) || !(h > 0)) return; // どちらかが 0 なら不明(正方形のまま)。
@@ -174,83 +327,59 @@ function Grid({ works }: { works: Work[] }) {
     });
   };
 
-  const children: ReactNode[] = [];
-  works.forEach((w, idx) => {
-    const inTop = idx < splitAt;
-    const p = inTop ? top.placements[idx] : bottom?.placements[idx - splitAt];
-    children.push(
-      <Tile
-        key={w.id}
-        work={w}
-        expanded={exp === idx}
-        panelId={panelId}
-        buttonRef={(el) => {
-          tileRefs.current[idx] = el;
-        }}
-        onClick={() => {
-          setCi(0);
-          setExp(exp === idx ? null : idx);
-        }}
-        onStep={exp === idx ? (d) => setCi((c) => c + d) : undefined}
-        onRatio={(nw, nh) => onRatio(w.id, nw, nh)}
-        style={
-          {
-            "--row": inTop ? 1 : 3,
-            "--c": p?.column ?? 0,
-            "--top-hw": p?.topHw ?? 0,
-            "--top-n": p?.topCount ?? 0,
-            "--ar": ratios[w.id]?.ar ?? 1,
-          } as CSSProperties
-        }
-      />,
-    );
-    // パネルは DOM ではタイル k の直後の兄弟。key は作品 id(幅に依らない)。
-    if (exp === idx) {
-      children.push(
-        <ExpandPanel
-          // key は開いたときの animation のため(別投稿を開くたび作り直し)。表示位置 ci は
-          // Grid が持ち、開く・切り替えるとき 0 に戻す(常に先頭画像から。§19.3 / §20.2)。
-          // 親・DOM 上の位置・key は幅に左右されないので、幅を変えても作り直されない。
-          key={`panel:${w.id}`}
-          id={panelId}
-          work={w}
-          ci={ci}
-          onStep={(d) => setCi((c) => c + d)}
-          onClose={() => {
-            // 閉じたあとの復帰先は開いていたタイル(フォーカスが body へ落ちないように)。
-            const tile = tileRefs.current[idx];
-            setExp(null);
-            // preventScroll: 復帰でスクロール位置を飛ばさない。
-            if (tile && tile.isConnected) tile.focus({ preventScroll: true });
-          }}
-        />,
-      );
-    }
-  });
-  // 段の高さは見えない空白の要素が持つ(最後の子)。md 未満では隠れる。
-  children.push(
-    <div
-      key="spacer:1"
-      aria-hidden="true"
-      className="gallery-spacer"
-      style={spacerVars(top, 1)}
-    />,
-  );
-  if (bottom !== null) {
-    children.push(
-      <div
-        key="spacer:3"
-        aria-hidden="true"
-        className="gallery-spacer"
-        style={spacerVars(bottom, 3)}
-      />,
-    );
-  }
+  const open = (id: string) => {
+    const y = window.scrollY;
+    listY.current = y;
+    scrollTopOnOpen.current = true;
+    window.history.pushState({ mgWork: id, mgListY: y }, "");
+    setOpenId(id);
+  };
 
   return (
-    <div data-gallery="" className="gallery">
-      {children}
-    </div>
+    <>
+      {/* 一覧は作り直さない(隠すだけ)。外側の div の hidden が display:none にする。 */}
+      <div
+        ref={readMarkOnMount}
+        hidden={openWork !== undefined}
+        data-gallery-list=""
+        className="pt-main-top"
+      >
+        <div data-gallery="" className="gallery">
+          {works.map((w, idx) => {
+            const p = placed.placements[idx];
+            return (
+              <Tile
+                key={w.id}
+                work={w}
+                buttonRef={(el) => {
+                  if (el) tileRefs.current.set(w.id, el);
+                  else tileRefs.current.delete(w.id);
+                }}
+                onClick={() => open(w.id)}
+                onRatio={(nw, nh) => onRatio(w.id, nw, nh)}
+                style={
+                  {
+                    "--c": p?.column ?? 0,
+                    "--top-hw": p?.topHw ?? 0,
+                    "--top-n": p?.topCount ?? 0,
+                    "--ar": ratios[w.id]?.ar ?? 1,
+                  } as CSSProperties
+                }
+              />
+            );
+          })}
+          {/* 高さは見えない空白の要素が持つ(最後の子)。md 未満では隠れる。 */}
+          <div
+            aria-hidden="true"
+            className="gallery-spacer"
+            style={spacerVars(placed)}
+          />
+        </div>
+      </div>
+      {openWork !== undefined && (
+        <WorkScreen work={openWork} closeRef={closeRef} onClose={closeWork} ratios={slideRatios} />
+      )}
+    </>
   );
 }
 
@@ -298,22 +427,14 @@ function VideoMark({
 /** グリッドタイル: 元の縦横比のカバー画像のみ(年・札・角丸・外枠なし)。 */
 function Tile({
   work,
-  expanded,
-  panelId,
   buttonRef,
   onClick,
-  onStep,
   onRatio,
   style,
 }: {
   work: Work;
-  expanded: boolean;
-  /** 展開パネルの id。展開中だけ aria-controls で結ぶ。 */
-  panelId: string;
   buttonRef: (el: HTMLButtonElement | null) => void;
   onClick: () => void;
-  /** 展開中のタイルだけ渡る。ArrowLeft / ArrowRight で枚を送る(-1 / +1)。 */
-  onStep?: (delta: -1 | 1) => void;
   /** 画像が読めたときの naturalWidth / naturalHeight。 */
   onRatio: (w: number, h: number) => void;
   style: CSSProperties;
@@ -327,21 +448,6 @@ function Tile({
       ref={buttonRef}
       type="button"
       onClick={onClick}
-      onKeyDown={
-        expanded && onStep !== undefined && work.slides.length > 1
-          ? (e) => {
-              if (e.key === "ArrowLeft") {
-                e.preventDefault();
-                onStep(-1);
-              } else if (e.key === "ArrowRight") {
-                e.preventDefault();
-                onStep(1);
-              }
-            }
-          : undefined
-      }
-      aria-expanded={expanded}
-      aria-controls={expanded ? panelId : undefined}
       aria-label={work.year ? `${work.year} の作品を開く` : "作品を開く"}
       className="gallery-tile group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       style={style}
@@ -373,131 +479,134 @@ function Tile({
   );
 }
 
-const CTRL_BTN =
-  "relative border-b border-transparent py-2 font-latin text-body font-normal tracking-latin text-ink before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink";
-
-/** インライン展開パネル: 左 = 大画像/動画、右 = 年・本文・枚数・操作(mock の `.panel`)。 */
-function ExpandPanel({
-  id,
+/** 作品の専用の画面: close → 全部の枚(縦 1 列・作品の順)→ 年 → 本文。フッターは CSS で隠れる。 */
+function WorkScreen({
   work,
-  ci,
-  onStep,
+  closeRef,
   onClose,
+  ratios,
 }: {
-  /** タイルの aria-controls が指す id(Grid の useId 由来)。 */
-  id: string;
   work: Work;
-  /** 表示位置(Grid が持つ。無制限に増減し、表示は wrapIndex で折り返す)。 */
-  ci: number;
-  onStep: (delta: -1 | 1) => void;
+  closeRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
+  /** 読めた枚の縦横比(作品の id と枚の番号で引く)。Grid が持つ。 */
+  ratios: RefObject<Map<string, number>>;
 }) {
-  const total = work.slides.length;
-  // ‹ › と矢印キーは ci を無制限に増減させるので、表示位置は純関数で折り返す。
-  const safeIndex = wrapIndex(ci, total);
-  const current = work.slides[safeIndex];
   const body = stripTrailingHashtags(work.caption);
-
   return (
-    <div
-      id={id}
-      // 矢印キーでの送り。‹ › は native button なので Tab + Enter/Space は既に通っており、
-      // ここはバブリングで拾って ArrowLeft / ArrowRight を足すだけ。
-      // ハンドラはパネルのルートに置く —— パネル内のフォーカス(操作のボタン)から効く。
-      // タイルにフォーカスがある状態(Enter で開いた直後)からの送りは、展開中のタイル側の
-      // onKeyDown が同じ onStep を呼ぶ(spec §20.2)。新しいタブストップは作らない。
-      // 例外: 動画の `<video controls>` はブラウザ標準の操作部としてフォーカスを
-      // 受ける(タブストップが増える。spec §20.2 の例外)。そこでの ←/→ は動画の早送り・
-      // 巻き戻しに渡し、枚を送らない。
-      onKeyDown={(e) => {
-        if (e.target instanceof HTMLMediaElement) return;
-
-        if (total <= 1) return;
-        if (e.key === "ArrowLeft") {
-          e.preventDefault();
-          onStep(-1);
-        } else if (e.key === "ArrowRight") {
-          e.preventDefault();
-          onStep(1);
-        }
-      }}
-      className="gallery-panel grid grid-cols-1 items-start gap-gap animate-[hfExpand_.22s_var(--ease-paper)] md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
-    >
-      {/* carousel */}
-      <div className="relative bg-paper">
-        {current?.kind === "VIDEO" && current.videoUrl !== null ? (
-          // key: 枚が替わると要素ごと作り直され、古い動画は文書から外れて止まる。
-          // autoPlay / muted / loop / crossOrigin は付けない。
-          <video
-            key={safeIndex}
-            src={current.videoUrl}
-            poster={current.imageUrl ?? undefined}
-            controls
-            playsInline
-            preload="none"
-            className="block max-h-[82vh] w-full bg-surface object-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-          />
-        ) : (
-          current?.imageUrl != null && (
-            // パネル内の画像は寸法が分からないので width/height={0} とクラスで大きさを決める。
-            <Image
-              src={current.imageUrl}
-              alt=""
-              width={0}
-              height={0}
-              unoptimized
-              loading="eager"
-              sizes="(min-width: 48rem) 66vw, 100vw"
-              className="mx-auto h-auto max-h-[82vh] w-auto max-w-full"
-            />
-          )
-        )}
+    <div data-work-screen="" className="pt-hdr-nav pb-ftr-top">
+      <div className="mb-hdr-nav flex">
+        <TextButton variant="workClose" ref={closeRef} onClick={onClose}>
+          close
+        </TextButton>
       </div>
-
-      {/* 年・本文(末尾タグ除去)・枚数・操作 */}
-      <div className="font-ui text-body leading-[2] tracking-[0.04em] text-ink">
-        {work.year && (
-          <Caption tone="muted" className="mb-[1em] block">
-            {work.year}
-          </Caption>
-        )}
-        {body && <div className="whitespace-pre-wrap">{body}</div>}
-        {total > 1 && (
-          <div
-            role="status"
-            className="mt-[1em] font-latin text-body tracking-latin text-ink-muted"
-          >
-            {`${safeIndex + 1} / ${total}`}
+      <div className="mx-auto w-full md:w-2/3">
+        <div className="flex flex-col gap-vgap">
+          {work.slides.map((slide, i) => (
+            // 種類も key と比のキーに入れる。損: IG で枚が消えて番号がずれ、同じ番号が画像から動画に替わると、画像の比が動画の箱に残り、poster を読み直さない。
+            <SlideView
+              key={`${i}:${slide.kind}`}
+              slide={slide}
+              first={i === 0}
+              ratios={ratios}
+              ratioKey={`${work.id}:${i}:${slide.kind}`}
+            />
+          ))}
+        </div>
+        {(work.year || body) && (
+          <div className="mt-vgap font-ui text-body leading-[2] tracking-[0.04em] text-ink">
+            {work.year && (
+              <Caption tone="muted" className="mb-[1em] block">
+                {work.year}
+              </Caption>
+            )}
+            {body && <div className="whitespace-pre-wrap">{body}</div>}
           </div>
         )}
-        <div className="mt-[2em] flex flex-wrap gap-7">
-          {total > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() => onStep(-1)}
-                className={CTRL_BTN}
-              >
-                <span aria-hidden="true">‹ </span>prev
-              </button>
-              <button
-                type="button"
-                onClick={() => onStep(1)}
-                className={CTRL_BTN}
-              >
-                next<span aria-hidden="true"> ›</span>
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className={CTRL_BTN}
-          >
-            close
-          </button>
-        </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 専用の画面の 1 枚。動画は <video controls>(autoPlay / muted / loop / crossOrigin は付けない)。
+ * 読めるまでの高さは、前に読めた比(ratios)があればその比、無ければ(画像は)正方形。動画は poster が読めるまで高さ 0 になるので、比があれば `auto <比>` を付ける(読めるまではその比・読めた後は poster の元の比)。
+ */
+function SlideView({
+  slide,
+  first,
+  ratios,
+  ratioKey,
+}: {
+  slide: Work["slides"][number];
+  first: boolean;
+  ratios: RefObject<Map<string, number>>;
+  ratioKey: string;
+}) {
+  // 前に読めた比(mount の時の値)。開き直しの時だけ値がある。
+  const [knownRatio] = useState(() => ratios.current.get(ratioKey));
+  // 2 枚目以降は近づいた時に読む(lazy)。寸法の無い画像は高さ 0 で全部が「画面の近く」と見なされるので、
+  // 読めるまでは仮の高さの箱に入れる(spec §20.2 のグリッドと同じ罠)。1 枚目は一覧のカバーと同じ URL(読み込み済み)なので、比が分かっていない時は箱に入れない。
+  const [loaded, setLoaded] = useState(first && knownRatio === undefined);
+  const isVideo = slide.kind === "VIDEO" && slide.videoUrl !== null;
+  // 動画の枚は、poster の比(naturalWidth / naturalHeight)を覚える。箱の比は max-h-[82vh] で頭打ちになった幅の時だけの比で、
+  // 幅が変わった後に開き直すと崩れた箱になるので覚えない。poster は <video> と同じ URL(読み込み中の物か手元にある物)。
+  // 比を覚えた後の開き直しでは読まない(損: 手元に無い時、同じ poster の要求が開くたびに 1 件増える)。
+  useEffect(() => {
+    if (!isVideo || slide.imageUrl === null || knownRatio !== undefined) return;
+    // `Image` は next/image の名前なので、ブラウザの Image は window から取る。
+    const img = new window.Image();
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) ratios.current.set(ratioKey, img.naturalWidth / img.naturalHeight);
+    };
+    img.src = slide.imageUrl;
+    return () => {
+      img.onload = null;
+    };
+  }, [isVideo, slide.imageUrl, knownRatio, ratios, ratioKey]);
+  if (slide.kind === "VIDEO" && slide.videoUrl !== null) {
+    return (
+      <video
+        src={slide.videoUrl}
+        poster={slide.imageUrl ?? undefined}
+        controls
+        playsInline
+        preload="none"
+        className="block max-h-[82vh] w-full bg-surface object-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        style={knownRatio === undefined ? undefined : { aspectRatio: `auto ${knownRatio}` }}
+      />
+    );
+  }
+  if (slide.imageUrl === null) return null;
+  return (
+    <div
+      className={
+        loaded
+          ? "w-full"
+          : knownRatio === undefined
+            ? "aspect-square max-h-[82vh] w-full"
+            : "aspect-(--ar) max-h-[82vh] w-full"
+      }
+      style={!loaded && knownRatio !== undefined ? ({ "--ar": knownRatio } as CSSProperties) : undefined}
+    >
+      {/* 寸法が分からないので width/height={0} とクラスで大きさを決める。 */}
+      <Image
+        src={slide.imageUrl}
+        alt=""
+        width={0}
+        height={0}
+        unoptimized
+        loading={first ? "eager" : "lazy"}
+        sizes="(min-width: 48rem) 66vw, 100vw"
+        className="mx-auto h-auto max-h-[82vh] w-auto max-w-full"
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            ratios.current.set(ratioKey, img.naturalWidth / img.naturalHeight);
+          }
+          setLoaded(true);
+        }}
+      />
     </div>
   );
 }

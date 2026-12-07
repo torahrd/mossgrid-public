@@ -51,7 +51,7 @@ export interface OwnerSettings {
 /**
  * 本人の設定(slug / Contact 公開状態 / メアド登録有無)を取得する。
  *
- * 本人時のみ呼ぶ前提(`isOwner` 通過後)。getUser で本人 id を確定し、本人行を読む。
+ * 本人時のみ呼ぶ前提(`isOwner` 通過後)。getUser で本人 id を確定し、本人行(3 本)を同時に読む。
  * セッションが無い(本来呼ばれない経路)場合は null を返し、呼出側は描画を諦める。
  *
  * @param slug - 表示中の url_slug(claim 一致は呼出側 `isOwner` が担保済)。
@@ -67,30 +67,33 @@ export async function loadOwnerSettings(
   } = await supabase.auth.getUser();
   if (user === null) return null;
 
-  const { data: profile } = await supabase
-    .schema("private")
-    .from("profiles")
-    .select("url_slug, is_contact_form_enabled, display_name_en")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profile === null) return null;
-
-  const { data: contact } = await supabase
-    .schema("private")
-    .from("profile_contacts")
-    .select("contact_email")
-    .eq("profile_id", user.id)
-    .maybeSingle();
-
-  // 届かなくなった印。contact_email とは別の SELECT で読み、誤りは false に倒す。
+  // 3 本は互いの結果を使わないので同時に読む(2026-12-07 response-speed-2)。
+  // 届かなくなった印は contact_email とは別の SELECT のまま、誤りは false に倒す。
   // 同じ SELECT に足すと、migration が入る前の DB(Preview)で列が無く SELECT ごと落ち、
   // 本人の Contact 設定が「未登録」に見えてしまう。
-  const { data: blockedRow, error: blockedError } = await supabase
-    .schema("private")
-    .from("profile_contacts")
-    .select("delivery_blocked_at")
-    .eq("profile_id", user.id)
-    .maybeSingle();
+  const [{ data: profile }, { data: contact }, { data: blockedRow, error: blockedError }] =
+    await Promise.all([
+      supabase
+        .schema("private")
+        .from("profiles")
+        .select("url_slug, is_contact_form_enabled, display_name_en")
+        .eq("id", user.id)
+        .maybeSingle(),
+      supabase
+        .schema("private")
+        .from("profile_contacts")
+        .select("contact_email")
+        .eq("profile_id", user.id)
+        .maybeSingle(),
+      supabase
+        .schema("private")
+        .from("profile_contacts")
+        .select("delivery_blocked_at")
+        .eq("profile_id", user.id)
+        .maybeSingle(),
+    ]);
+  if (profile === null) return null;
+
   const contactDeliveryBlocked =
     blockedError === null && blockedRow?.delivery_blocked_at != null;
 
