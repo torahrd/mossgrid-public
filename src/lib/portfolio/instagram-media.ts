@@ -36,12 +36,16 @@ export type Slide =
  *   閲覧(§19.3)。枚の作り方は {@link buildSlides}。1 枚も得られない作品は呼び出し側で
  *   skip 済(空にしない)。
  * - `year`: timestamp 由来の 4 桁年(§20.2)。抽出不能時は空文字。タイルの名前「<年> の作品を開く」に使う。
+ * - `ts`: IG の `timestamp` の文字列そのまま。読めなければ空文字。続きの取り直しと開き直しで、
+ *   消された作品を通り過ぎたと分かるために持つ(works-no-limit。損: 無いと、印の元が消された時に、
+ *   新しい投稿を一覧の末尾に足すか、最後まで取り続ける)。
  * - `caption`: 生キャプション(専用の画面の本文は `stripTrailingHashtags` で末尾タグ群を除去して表示)。
  */
 export interface Work {
   id: string;
   slides: Slide[];
   year: string;
+  ts: string;
   caption: string;
   mediaType: MediaType;
 }
@@ -160,6 +164,7 @@ export function parseMediaResponse(igJson: unknown): ParseMediaResult {
       id,
       slides,
       year: extractYear(media["timestamp"]),
+      ts: typeof media["timestamp"] === "string" ? media["timestamp"] : "",
       caption,
       mediaType,
     });
@@ -168,28 +173,64 @@ export function parseMediaResponse(igJson: unknown): ParseMediaResult {
   return { ok: true, works };
 }
 
+/** 続きのカーソルとして受け入れる字の範囲(0x21〜0x7E)と長さ(1〜512 字)。 */
+export const CURSOR_MAX_LENGTH = 512;
+const CURSOR_PATTERN = /^[\x21-\x7E]+$/;
+
+/** カーソルの形(長さ・字)が受け入れられるか。 */
+export function isValidCursor(cursor: unknown): cursor is string {
+  return (
+    typeof cursor === "string" &&
+    cursor.length >= 1 &&
+    cursor.length <= CURSOR_MAX_LENGTH &&
+    CURSOR_PATTERN.test(cursor)
+  );
+}
+
 /**
- * IG `/media` 応答 JSON からページネーションの次ページ URL を抽出する純粋関数。
- *
- * §11 P-2: `paging.next` は IG 応答が返す**完全な URL**
- * (access_token を内包)で、最終ページでは欠如する。本関数はその有無のみを判定し、
- * 非空文字列なら返す(辿る/SSRF 検証/ログ抑止は `fetch-media.ts` の責務)。
- *
- * - `igJson.paging.next` が非空文字列 → その URL を返す。
- * - 非オブジェクト / null / 配列 / `paging` 欠如 / `paging` 非オブジェクト /
- *   `next` 非文字列・空文字 → null(=終端)。
+ * IG `/media` 応答の続きの扱い。
+ * - `end`: `paging.next` が無い = もう無い。
+ * - `after`: 続きがある。`cursor` は次を求める `after` の値(形は {@link isValidCursor} を通した物)。
+ * - `broken`: `paging.next` はあるのに、続きの印を作れない(カーソルが無い・形の外れ)。
  */
-export function extractNextPageUrl(igJson: unknown): string | null {
+export type PagingResult =
+  | { kind: "end" }
+  | { kind: "after"; cursor: string }
+  | { kind: "broken" };
+
+/**
+ * IG `/media` 応答 JSON から続きの扱いを取り出す純粋関数(works-no-limit §1.3。1 ページ目も続きも同じ)。
+ *
+ * - `paging.next` が非空の文字列でなければ `end`(文書: next の無いことが終わり)。
+ * - あれば、カーソル = `paging.cursors.after`。無ければ `paging.next` を `new URL` で読んだ `after` の値
+ *   (取りには行かない。SEC-2 / SSRF: `paging.next`(token 入りの完全 URL)は辿らず、文字列も戻り値に載せない)。
+ * - カーソルが {@link isValidCursor} を通らなければ `broken`。
+ * - `data[]` が空でも next があれば `after`(文書: 空のページに next があることがある)。
+ */
+export function extractPaging(igJson: unknown): PagingResult {
   if (typeof igJson !== "object" || igJson === null || Array.isArray(igJson)) {
-    return null;
+    return { kind: "end" };
   }
   const paging = (igJson as { paging?: unknown }).paging;
   if (typeof paging !== "object" || paging === null || Array.isArray(paging)) {
-    return null;
+    return { kind: "end" };
   }
   const next = (paging as { next?: unknown }).next;
-  if (!isNonEmptyString(next)) return null;
-  return next;
+  if (!isNonEmptyString(next)) return { kind: "end" };
+
+  let cursor: unknown;
+  const cursors = (paging as { cursors?: unknown }).cursors;
+  if (typeof cursors === "object" && cursors !== null && !Array.isArray(cursors)) {
+    cursor = (cursors as { after?: unknown }).after;
+  }
+  if (cursor === undefined || cursor === null || cursor === "") {
+    try {
+      cursor = new URL(next).searchParams.get("after") ?? undefined;
+    } catch {
+      cursor = undefined;
+    }
+  }
+  return isValidCursor(cursor) ? { kind: "after", cursor } : { kind: "broken" };
 }
 
 /**

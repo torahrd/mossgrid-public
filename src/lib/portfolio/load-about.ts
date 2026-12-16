@@ -138,10 +138,11 @@ async function loadAvatarUrl(slug: string): Promise<string | null> {
     return null;
   }
 
-  return memoizeIgResult<string | null>({
+  const memo = await memoizeIgResult<string | null>({
     kind: "avatar",
     profileId: profile.id,
     isOk: (url) => url !== null,
     fill: () => fetchInstagramProfilePicture(profile.instagram_user_id, token),
   });
+  return memo.value;
 }

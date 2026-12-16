@@ -145,6 +145,47 @@ html[data-dialog-open] {
 }
 
 /* -------------------------------------------------------------
+   ヘッダーの固定（PortfolioHeader）。出所 = spec §20.1。
+   帯（<header>）は Tailwind の class で sticky top-0 z-20。並び（<nav class="hdr-nav">）は帯の兄弟で、
+   状態は use-header-layout.ts が data-hdr-mode（fits / overlap / tall。未判定は無し）・data-hdr-open に載せ、
+   止まる位置の数だけを --hdr-nav-top・--hdr-open-top に入れる（寸法はここが持つ）。
+   --hdr-shift（本人 46px = 44 − 10 + 12。ハンバーガーの左 12px）は nav の class が入れる。
+   z: 帯 20 < 並び 21 < OwnerMenu の層 50。未判定と tall は、並びを流す（帯の下へ隠れる）。
+   ------------------------------------------------------------- */
+.hdr-nav {
+  margin-right: calc(var(--spacing-side) + var(--hdr-shift, 0px));
+}
+/* 重ならない: 並びは上がって、名前の行と縦の中心が揃う所で止まる。 */
+.hdr-nav[data-hdr-mode="fits"] {
+  position: sticky;
+  top: var(--hdr-nav-top, 0px);
+  z-index: 21;
+}
+/* 重なる + 開: 並びは名前の行の下に、横 1 列で貼り付く。下の余白は負の margin で相殺し、下の内容は動かさない。 */
+.hdr-nav[data-hdr-mode="overlap"][data-hdr-open] {
+  position: sticky;
+  top: var(--hdr-open-top, 0px);
+  z-index: 21;
+  align-self: stretch;
+  justify-content: flex-end;
+  margin-right: 0;
+  padding-right: calc(var(--spacing-side) + var(--hdr-shift, 0px));
+  padding-bottom: var(--spacing-hdr-nav);
+  margin-bottom: calc(-1 * var(--spacing-hdr-nav));
+  background: var(--color-paper);
+}
+/* 帯が画面の高さの 1/3 を超える: 何も固定しない（帯も流す）。 */
+header[data-hdr-tall] {
+  position: static;
+}
+/* 固定した帯の下に隠れた物へ focus を送る時（Tab・Shift+Tab）、帯の下端以下へ送る。
+   html の scroll-padding-top にしない: 帯の中の物（名前・「∨」・三本線）と並びも「帯の下の見える範囲の外」と
+   数えられ、Tab でそこへ focus するたびにページが上へ送られる（実測）。帯と並びの中の物は除く。 */
+:where(a, button, input, select, textarea, summary, [tabindex]):not(header *, .hdr-nav *) {
+  scroll-margin-top: var(--hdr-fixed-h, 0px);
+}
+
+/* -------------------------------------------------------------
    gallery（ProductsView）の 2 列配置。出所 = spec §20.2。
    DOM は作品の順に平ら。2 列の位置は JS（placeColumns）が style の CSS 変数
    （--c --top-hw --top-n --ar、空白の要素は --s0 --n0 --s1 --n1）に数だけ入れ、

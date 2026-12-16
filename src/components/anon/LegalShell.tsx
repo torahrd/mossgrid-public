@@ -1,6 +1,7 @@
 // anon/LegalShell.tsx — /terms /privacy の最小 anon シェル(Server Component)。
-// 意匠未定義のため AnonNav + Caption + Heading + プレースホルダ本文に留める。
-// 正式文言は App Review 時に入れる(spec §17)。mock `.narrow` の形。state/handler なし → Server。
+// 意匠未定義のため AnonNav + Caption + Heading + 本文の器に留める。
+// 本文は呼び出し側(src/app/terms・privacy/page.tsx)が anon/legal/LegalParts.tsx の部品で組む。
+// mock `.narrow` の形。state/handler なし → Server。
 
 import type { ReactNode } from "react";
 

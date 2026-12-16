@@ -340,8 +340,8 @@ function EditingBar({
 
   return (
     <>
-      {/* 編集モードの帯(見本): 上に sticky。四角い 1px の枠、保存は黒地。 */}
-      <div className="sticky top-0 z-10 flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-paper px-side py-2.5 font-latin text-body font-normal tracking-latin">
+      {/* 編集モードの帯(見本): 固定したヘッダーの帯の下に sticky。四角い 1px の枠、保存は黒地。 */}
+      <div className="sticky top-[var(--hdr-fixed-h,0px)] z-10 flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-paper px-side py-2.5 font-latin text-body font-normal tracking-latin">
         <span>編集モード</span>
         <div className="flex items-center gap-2">
           {saving ? (

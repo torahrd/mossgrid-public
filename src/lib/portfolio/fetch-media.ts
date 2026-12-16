@@ -3,49 +3,52 @@
  *
  * 設計:
  * - media メタ取得(id/caption/media_type/media_url/thumbnail_url/timestamp/children)は
- *   Server 経路のみ。専用 Route Handler は作らない(中継窓口は OAuth userinfo 専用)。
+ *   Server 経路のみ。1 ページ目は `/[slug]` の Server Component、2 ページ目以降は Route Handler
+ *   `GET /api/works/[slug]`(spec §6 #10・§11 P-1)が呼ぶ。中継窓口は OAuth userinfo 専用(変えない)。
  *   画像と動画のバイナリのみブラウザが IG CDN へ直リンク取得する(§11)。
- * - パース(`Work[]` 正規化)は純粋ロジック `instagram-media.ts` に委譲。本モジュールは
- *   fetch とステータス写像のみ担う(`supabase/functions/instagram-userinfo/index.ts` の `fetchInstagramUserInfo` と同型)。
+ * - パース(`Work[]` 正規化・続きのカーソルの取り出し)は純粋ロジック `instagram-media.ts` に委譲。
+ *   本モジュールは fetch とステータス写像のみ担う(`supabase/functions/instagram-userinfo/index.ts` の
+ *   `fetchInstagramUserInfo` と同型)。
  *
  * 失効/障害の写像(§19.4 / S-3):
- * - 4xx(token 無効・失効) → `revoked`。
+ * - 1 ページ目の 4xx(token 無効・失効) → `revoked`。
  * - 5xx / ネットワーク失敗 / タイムアウト / 非 JSON / parse 失敗 → `upstream_error`。
  *   UI 文言は両者同一の γ「現在作品を更新中です」(分岐は内部に持つが表示は同一)。
  *
- * ページネーション(§11 P-2 / §19.4):
- * - 1 ページ目に `limit=100` を付けて呼び出しの回数を減らす(2026-12-07 response-speed-2)。
- *   公式の文書は `limit` の上限を書いていない(第三者の文書は最大 100)。`limit` つきの取り方の全体が
- *   失敗(revoked / upstream_error)したら、`limit` なし(従来と同じ URL)で最初から 1 回だけ取り直す。
- * - 全ページを `paging.next`(IG 応答の完全 URL)で逐次追従し works を応答順に連結する。
- * - **途中ページ(2 ページ目以降)の失敗は失敗種別を問わず `upstream_error`(γ)に畳む**
- *   (1 ページ目の 4xx だけが `revoked`)。全作品取得前提の S-1 と整合させる。
- *   取り直しの結果にも同じ決まりを当てる(部分の結果は出さない)。
- * - SSRF(SEC-1): `paging.next` の host が `graph.instagram.com`・protocol が `https:`
- *   でなければ辿らず `upstream_error` に畳む。
- * - `MAX_PAGES`(20 ページ)と `MAX_WORKS`(作品が 500 件以上でまだ next があれば止める。最後のページで 500 件を少し超えることはある)で無限ループ/濫用をガード。
- *   上限到達(`cap`)は `upstream_error` に畳み、取り直さない。両方の取り方に同じ上限を当てる。
+ * ページネーション(§11 P-2 / works-no-limit):
+ * - 1 回の呼び出しで IG を **1 ページだけ**取る(繰り返さない)。1 ページ目は `limit=50` を付け、失敗(枠の超過を除く)
+ *   したら `limit` なし(従来と同じ URL)で 1 回だけ取り直す。公式の文書は `limit` の上限を書いていない。
+ * - 続きは `fetchInstagramMediaPage`。**`paging.next`(token 入りの完全 URL)は辿らない**。URL は毎回この
+ *   モジュールが組む(ホスト・パス・fields はリテラル・`igUserId` は `encodeURIComponent`・`access_token`・`limit`・
+ *   `after` は `URLSearchParams.set`)。続きは取り直さない(1 ページ目で `limit` が通らなければ、続きも付けない)。
+ * - 続きの 4xx(枠の超過を除く)は `stale`(印の元の投稿が消された時など。文書「カーソルは項目が消されると無効になる」)。
  *
  * セキュリティ(SEC-2 / §12 層 7):
  * - token は IG への素通しのみ。保存・ログ出力しない。token を含む URL・例外 message・
- *   戻り値に一切載せない。`paging.next` は access_token を内包する完全 URL のため、その
- *   文字列も console / 例外 message / 戻り値に一切載せない(host 検証時もログしない)。
+ *   戻り値に一切載せない。`paging.next` の文字列も console / 例外 message / 戻り値に一切載せない。
  *   例外は捕捉して種別へ畳むだけで再送出しない。
- * - SSRF 防御: 1 ページ目の fetch 先ホスト・パス・fields はリテラル固定。リクエスト
- *   由来値で URL を組み立てない(`igUserId` はパス segment、`token` は query param のみ)。
- *   2 ページ目以降は IG が返した URL を上記 host/protocol 検証してから辿る。
+ * - SSRF 防御: fetch 先のホスト・パス・fields はリテラル固定。リクエスト由来値(カーソル)は `after` の値として
+ *   `searchParams.set` で足すだけで、URL の構造を変えられない。`igUserId` はパス segment、`token` は query param のみ。
  */
 
 import {
-  extractNextPageUrl,
+  extractPaging,
+  isValidCursor,
   parseMediaResponse,
+  type PagingResult,
   type Work,
 } from "./instagram-media";
 
-/** IG media 取得結果の判別可能な型。UI は revoked / upstream_error を同一 γ 文言に畳む。 */
+/** 1 ページ目の取得結果。`paging` は続きの扱い・`limited` は 1 ページ目に `limit` を付けて通ったか(続きの印の `l`)。 */
 export type FetchMediaResult =
-  | { kind: "ok"; works: Work[] }
+  | { kind: "ok"; works: Work[]; paging: PagingResult; limited: boolean }
   | { kind: "revoked" }
+  | { kind: "upstream_error" };
+
+/** 続きの取得結果。`stale` は IG が続きを 4xx で断った(印の元の投稿が消された時など)。 */
+export type FetchMediaPageResult =
+  | { kind: "ok"; works: Work[]; paging: PagingResult }
+  | { kind: "stale" }
   | { kind: "upstream_error" };
 
 /** `fetchInstagramMedia` の依存注入(テストで `fetch` を差し替える口)。 */
@@ -66,11 +69,8 @@ const IG_GRAPH_HOST = "graph.instagram.com";
 const MEDIA_FIELDS =
   "id,caption,media_type,media_url,thumbnail_url,timestamp,children{media_url,media_type,thumbnail_url}";
 
-/** IG `/me` userinfo と同じく軽量応答想定のタイムアウト(ハング防止)。各ページ毎に適用。 */
+/** IG `/me` userinfo と同じく軽量応答想定のタイムアウト(ハング防止)。 */
 const FETCH_TIMEOUT_MS = 8000;
-
-/** ページネーション追従の上限(無限ループ / 濫用ガード)。 */
-const MAX_PAGES = 20;
 
 /**
  * Graph API の呼び出しの枠の超過を表す error.code(Meta の Rate Limits の文書と Instagram の枠)。
@@ -78,31 +78,25 @@ const MAX_PAGES = 20;
  */
 const THROTTLE_CODES = new Set([4, 17, 32, 613, 80002]);
 
-/** 1 ページ目に求める件数(`limit`)。公式の文書は上限を書かない。第三者の文書は最大 100。 */
-const MEDIA_PAGE_LIMIT = 100;
-
-/** 連結する作品の上限(従来の 20 ページ × 既定 25 件に合わせた値。判定はページの区切りなので最後のページの分だけ超えうる。`limit=100` でも 2,000 件に広げない)。 */
-const MAX_WORKS = 500;
+/** 1 回に求める件数(`limit`)。50 件に決めた(spec §11 P-2)。公式の文書は上限を書かない。 */
+export const MEDIA_PAGE_LIMIT = 50;
 
 /**
  * 1 ページ分の取得・status 写像・パース結果。
- * - `next`: 次ページ URL(終端で null)。SSRF 検証は呼び出し側で行う。
+ * - `paging`: 続きの扱い(終端 / カーソル / 作れない)。`paging.next` の文字列は持たない。
  */
 type PageResult =
-  | { kind: "ok"; works: Work[]; next: string | null }
+  | { kind: "ok"; works: Work[]; paging: PagingResult }
   | { kind: "revoked"; throttled: boolean }
   | { kind: "upstream_error" };
 
 /**
  * 単一ページ URL を取得し、status を写像してパースする。
  *
- * SEC-2: `url` は token / paging.next(token 内包)を含み得るため、例外 message・
- * ログ・戻り値に一切載せない。例外は捕捉して種別へ畳むだけで再送出しない。
+ * SEC-2: `url` は token を含むため、例外 message・ログ・戻り値に一切載せない。
+ * 例外は捕捉して種別へ畳むだけで再送出しない。
  */
-async function fetchOnePage(
-  doFetch: typeof fetch,
-  url: URL,
-): Promise<PageResult> {
+async function fetchOnePage(doFetch: typeof fetch, url: URL): Promise<PageResult> {
   let response: Response;
   try {
     response = await doFetch(url, {
@@ -155,99 +149,31 @@ async function fetchOnePage(
     return { kind: "upstream_error" };
   }
 
-  return { kind: "ok", works: parsed.works, next: extractNextPageUrl(json) };
+  return { kind: "ok", works: parsed.works, paging: extractPaging(json) };
 }
 
 /**
- * `paging.next`(IG が返す完全 URL)を SSRF 検証し `URL` を返す。
- *
- * - host が `graph.instagram.com`・protocol が `https:` のときのみ `URL` を返す。
- * - URL として不正・host/protocol 不一致は null(= 辿らない・途中失敗扱い)。
- * - SEC-2: 検証可否のみ返し、URL 文字列はログ・戻り値に載せない。
+ * IG の `/media` の URL を組む。ホスト・パス・fields はリテラル固定。
+ * `igUserId` はパス segment、`token`・`limit`・`after` は query param(`set`)のみ。URL 文字列はログに残さない。
  */
-function validateNextUrl(next: string): URL | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(next);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "https:" || parsed.host !== IG_GRAPH_HOST) {
-    return null;
-  }
-  return parsed;
+function buildMediaUrl(
+  igUserId: string,
+  token: string,
+  opts: { limited: boolean; cursor?: string },
+): URL {
+  const url = new URL(`https://${IG_GRAPH_HOST}/${encodeURIComponent(igUserId)}/media`);
+  url.searchParams.set("fields", MEDIA_FIELDS);
+  url.searchParams.set("access_token", token);
+  if (opts.limited) url.searchParams.set("limit", String(MEDIA_PAGE_LIMIT));
+  if (opts.cursor !== undefined) url.searchParams.set("after", opts.cursor);
+  return url;
 }
 
 /**
- * 全ページ取得の結果。`cap` は上限到達(外には出さず、呼び出し側が `upstream_error` に畳む)。
- * 失敗には、失敗したページの番号(0 始まり)を持たせる(取り直しのログ用。URL・token は持たない)。
- */
-type AllPagesResult =
-  | { kind: "ok"; works: Work[] }
-  | { kind: "revoked"; page: number; throttled: boolean }
-  | { kind: "upstream_error"; page: number }
-  | { kind: "cap"; pages: number; works: number };
-
-/**
- * `firstUrl` から `paging.next` を逐次追従し、全ページを連結して返す。
+ * IG `GET /<IG_ID>/media` の 1 ページ目を取得し、`Work[]` へ正規化して判別型で返す。
  *
- * - 1 ページ目の失敗種別はそのまま返す(4xx→revoked / 他→upstream_error)。
- * - 2 ページ目以降の失敗は種別を問わず upstream_error(部分の結果は返さない)。
- * - SSRF(SEC-1)・SEC-2 は上のコメントのとおり。
- */
-async function fetchAllPages(
-  doFetch: typeof fetch,
-  firstUrl: URL,
-): Promise<AllPagesResult> {
-  const works: Work[] = [];
-  let nextUrl: URL = firstUrl;
-
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const result = await fetchOnePage(doFetch, nextUrl);
-
-    if (result.kind !== "ok") {
-      // 1 ページ目(page === 0)の失敗種別はそのまま返す(4xx→revoked / 他→upstream_error)。
-      // 2 ページ目以降(page > 0)の失敗は種別を問わず upstream_error に畳む
-      //(全作品取得前提の S-1 と整合)。
-      if (page === 0) {
-        return result.kind === "revoked"
-          ? { kind: "revoked", page, throttled: result.throttled }
-          : { kind: "upstream_error", page };
-      }
-      return { kind: "upstream_error", page };
-    }
-
-    // 応答順を保って連結。
-    works.push(...result.works);
-
-    // 終端: next 不在で停止。
-    if (result.next === null) {
-      return { kind: "ok", works };
-    }
-
-    // SSRF(SEC-1): host=graph.instagram.com・https を検証。不一致は途中失敗= γ に畳む。
-    // SEC-2: result.next は token を内包する完全 URL のためログ・戻り値に載せない。
-    const validated = validateNextUrl(result.next);
-    if (validated === null) {
-      return { kind: "upstream_error", page };
-    }
-
-    // 作品の上限: まだ next があるのに MAX_WORKS 件に達した。濫用/異常上流とみなす。
-    if (works.length >= MAX_WORKS) {
-      return { kind: "cap", pages: page + 1, works: works.length };
-    }
-    nextUrl = validated;
-  }
-
-  // ここに到達 = MAX_PAGES に達してもまだ next がある。濫用/異常上流とみなす。
-  return { kind: "cap", pages: MAX_PAGES, works: works.length };
-}
-
-/**
- * IG `GET /<IG_ID>/media` を取得し、`Work[]` へ正規化して判別型で返す。
- *
- * 1 ページ目に `limit=100` を付けて取る。その取り方の全体が失敗したら、`limit` なし(従来と同じ
- * URL)で最初から 1 回だけ取り直し、その結果を返す。上限到達(`cap`)は取り直さない。
+ * `limit=50` を付けて取る。失敗(枠の超過を除く)したら、`limit` なし(従来と同じ URL)で 1 回だけ取り直し、
+ * その結果を返す。次のページは辿らず、続きのカーソル(`paging`)だけを返す。
  *
  * @param igUserId IG App-Scoped User ID(`profiles.instagram_user_id`)。
  * @param token    Vault から読んだ access_token(本関数は保存・ログしない)。
@@ -260,39 +186,55 @@ export async function fetchInstagramMedia(
 ): Promise<FetchMediaResult> {
   const doFetch = deps.fetch ?? fetch;
 
-  // 1 ページ目 URL: SSRF 防御のためホスト・パス構造・fields はリテラル固定。
-  // igUserId はパス segment、token は query param のみ。URL 文字列はログに残さない。
-  const baseUrl = new URL(
-    `https://${IG_GRAPH_HOST}/${encodeURIComponent(igUserId)}/media`,
-  );
-  baseUrl.searchParams.set("fields", MEDIA_FIELDS);
-  baseUrl.searchParams.set("access_token", token);
-
-  const limitedUrl = new URL(baseUrl);
-  limitedUrl.searchParams.set("limit", String(MEDIA_PAGE_LIMIT));
-
-  let result = await fetchAllPages(doFetch, limitedUrl);
+  let limited = true;
+  let result = await fetchOnePage(doFetch, buildMediaUrl(igUserId, token, { limited }));
 
   // 枠の超過で断られた時は取り直さない(呼び出しを増やさない)。
-  if (
-    (result.kind === "revoked" && !result.throttled) ||
-    result.kind === "upstream_error"
-  ) {
-    // `limit` を断られた等に備え、従来の URL(`limit` なし)で最初から 1 回だけ取り直す。
-    // SEC-2: 失敗の種別とページの番号だけをログする(token・URL・例外 message は出さない)。
+  if ((result.kind === "revoked" && !result.throttled) || result.kind === "upstream_error") {
+    // `limit` を断られた等に備え、従来の URL(`limit` なし)で 1 回だけ取り直す。
+    // SEC-2: 失敗の種別だけをログする(token・URL・例外 message は出さない)。
     console.warn(
-      `[fetch-media] limit=${MEDIA_PAGE_LIMIT} fetch failed (${result.kind}, page=${result.page}); retrying without limit`,
+      `[fetch-media] limit=${MEDIA_PAGE_LIMIT} fetch failed (${result.kind}); retrying without limit`,
     );
-    result = await fetchAllPages(doFetch, baseUrl);
+    limited = false;
+    result = await fetchOnePage(doFetch, buildMediaUrl(igUserId, token, { limited }));
   }
 
-  if (result.kind === "cap") {
-    // SEC-2: token / URL は載せない。件数と上限到達のみログする。
-    console.warn(
-      `[fetch-media] media pagination hit cap (pages=${result.pages}, works=${result.works}, MAX_PAGES=${MAX_PAGES}, MAX_WORKS=${MAX_WORKS})`,
-    );
-    return { kind: "upstream_error" };
+  if (result.kind === "ok") {
+    if (result.paging.kind === "broken") {
+      // SEC-2: カーソルの中身は出さない(種別だけ)。
+      console.warn("[fetch-media] cursor rejected");
+    }
+    return { kind: "ok", works: result.works, paging: result.paging, limited };
   }
-  if (result.kind === "ok") return { kind: "ok", works: result.works };
   return { kind: result.kind };
+}
+
+/**
+ * IG `GET /<IG_ID>/media` の続き(2 ページ目以降)を 1 ページだけ取る。取り直さない。
+ *
+ * - `cursor` は {@link isValidCursor} を通る物(呼び出し側が照らす。ここでも照らし、外れなら取りに行かず `upstream_error`)。
+ * - `limited` は 1 ページ目で `limit` を付けて通ったか(通らなかったなら続きも付けない)。
+ * - 4xx(枠の超過を除く)は `stale`。枠の超過・5xx・通信の失敗・非 JSON・parse 失敗は `upstream_error`。
+ */
+export async function fetchInstagramMediaPage(
+  igUserId: string,
+  token: string,
+  opts: { cursor: string; limited: boolean },
+  deps: FetchMediaDeps = {},
+): Promise<FetchMediaPageResult> {
+  if (!isValidCursor(opts.cursor)) return { kind: "upstream_error" };
+  const doFetch = deps.fetch ?? fetch;
+  const result = await fetchOnePage(
+    doFetch,
+    buildMediaUrl(igUserId, token, { limited: opts.limited, cursor: opts.cursor }),
+  );
+  if (result.kind === "ok") {
+    if (result.paging.kind === "broken") console.warn("[fetch-media] cursor rejected");
+    return { kind: "ok", works: result.works, paging: result.paging };
+  }
+  if (result.kind === "revoked") {
+    return result.throttled ? { kind: "upstream_error" } : { kind: "stale" };
+  }
+  return { kind: "upstream_error" };
 }

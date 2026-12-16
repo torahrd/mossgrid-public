@@ -7,7 +7,7 @@
 //   · DOM に付けない <video preload="metadata" muted> に src を入れ、`loadedmetadata`
 //     の `duration` を読む。crossOrigin は付けない(長さは CORS なしで読める)。
 //   · タイルが画面の近く(IntersectionObserver・rootMargin 200px)に来てから始める。
-//     損: 全ページ追従(MAX_PAGES 20)では、gallery を開いた瞬間に動画の数だけ通信が走る。
+//     損: 読み込んだ作品の全部(続きを足すたびに増える。1 万件まで)で始めると、動画の数だけ通信が一度に走る。
 //   · 終わったら(成功・失敗・後片付けのどれでも)src を外して load() を呼び、読み込みを止める。
 //     損: preload は hint なので、止めないとブラウザが本体を読み続ける。
 //   · 読み先は IG API が返した URL だけで、CSP の media-src の外へは出られない。サーバ発信なし。

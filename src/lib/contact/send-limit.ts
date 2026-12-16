@@ -7,7 +7,7 @@
  *
  * - 値(上限)はここの定数に置き、関数へ引数で渡す(値の変更は定数 1 か所の PR で、migration は要らない)。
  *   作家のプランの元(課金の表)は、有料プランを作る単位が決める。その時に替えるのは `contactTierOf()` の 1 か所。
- * - 上限を越えた問い合わせ・枠切れの問い合わせは断らずに預かる(決定 2026-12-02 14:47「消えないように」)。
+ * - 上限を越えた問い合わせ・枠切れの問い合わせは断らずに預かる(spec §9)。
  * - 数えられなかったとき・預かれなかったとき(rpc の error・知らない戻り値・例外)は throw する(fail-closed)。
  *   数えられないまま送ると、DB の不調の間は上限が無くなる。「受け付けた」と出して実は残っていない、も作らない。
  *   Server Action は throw をそのまま投げ、問い合わせの画面(ContactView)が捕まえて今の失敗のバナーを出す。
@@ -24,7 +24,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 export const CONTACT_TIERS = ["free", "paid"] as const;
 export type ContactTier = (typeof CONTACT_TIERS)[number];
 
-/** プランごとの、作家 1 人あたり・UTC の 1 日の上限(決定 2026-12-02 14:47「仮で無料プランは 1 日 5 通、有料は 100 通」。後で変える)。 */
+/** プランごとの、作家 1 人あたり・UTC の 1 日の上限(仮の値・spec §9)。 */
 export const CONTACT_DAILY_LIMIT_BY_TIER: Readonly<Record<ContactTier, number>> = { free: 5, paid: 100 };
 
 /** Resend の無料の枠(1 日)。 */

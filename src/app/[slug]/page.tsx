@@ -2,10 +2,11 @@
 //
 // spec §11 / §19.3 / §20.2:投稿は DB 非保存。表示のときに IG Graph API から取得し、同じ作家への取得は
 // サーバのメモリに最長 60 秒(失敗は 10 秒)持った結果を使い回す(`ig-memo.ts`。DB・ファイル・外の保持には書かない)。
+// ここで取るのは 1 ページ目(50 件)だけ。続きは、下へ送ったときに Route Handler `GET /api/works/[slug]` から取る(works-no-limit)。
 // 本人の判定と公開の切り替えを毎回見るため、動的レンダリング固定(ページ自体はキャッシュしない)。media 取得は Service Role 経路(§2)。
 //
 // 状態:
-// - ok            → 作品グリッド(0 件なら空グリッド + 控えめメッセージ、S-4)。
+// - ok            → 作品グリッド(0 件で続きも無ければ控えめメッセージ、S-4。続きがあれば続きの欄が取りに行く)。
 // - revoked       → γ「現在作品を更新中です」(IG token 失効、§19.4)。
 // - upstream_error→ 同 γ(5xx/network/非JSON/parse 失敗、S-3。UI 文言は revoked と同一)。
 // - 本人の時は、作品が取れているかに関わらず、作家の状態の知らせを本人の行から読む(訪問者・他人のセッションは読まない)。
@@ -63,7 +64,7 @@ export default async function ProductsPage({
   return (
     <>
       <OwnerAccountNotice notice={owner ? notice : null} />
-      <ProductsView state={state} />
+      <ProductsView state={state} slug={slug} />
     </>
   );
 }

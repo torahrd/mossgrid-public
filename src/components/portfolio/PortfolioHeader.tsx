@@ -2,19 +2,24 @@
 
 // portfolio/PortfolioHeader.tsx — 公開ポートフォリオ共通ヘッダー(訪問者 + 本人兼用)。
 //
-// mock `.hdr` の形。ヘッダーの形は 1 つ(幅で切り替えない)。
-// - 1 行目 = `<h1>`(中に gallery へのリンク)= 英字名(display_name_en)があればそれ、無ければ和名。
-//   本人のときだけ右にハンバーガー(44px)。
-// - 2 行目 = 右寄せの `gallery / about / contact`(Inter 400・現在地は 1px の ink の下線)。
+// mock `.hdr` の形。スクロールの前の形は 1 つ(幅で切り替えない)。
+// - 帯(`<header>`)= 1 行目。`<h1>`(中に gallery へのリンク)= 英字名(display_name_en)があればそれ、無ければ和名。
+//   右に「∨」(並びが重なる時だけ見える)と、本人のときだけハンバーガー(44px)。
+//   帯は `sticky top-0`。下の余白(`pb-hdr-nav`)は帯が持つ。
+// - 並び(`<nav>`)= 2 行目。帯の兄弟(帯の中に入れない)。右寄せの `gallery / about / contact`
+//   (Inter 400・現在地は 1px の ink の下線)。固定の形は `use-header-layout.ts` が測り、`globals.css`
+//   「ヘッダーの固定」が持つ(帯の箱の中では、並びだけ上がって止まる動きが作れない)。
+// - OwnerMenu は帯の外(帯の重なりの文脈にドロワーを閉じ込めない)。
 // - 外したもの: 区切り線・肩書(headline)・訪問者 CTA(フッターへ移した)。
 //
 // 'use client': usePathname / ドロワー開閉 state を持つため。
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
 import { OwnerMenu } from "@/components/portfolio/OwnerMenu";
+import { useHeaderLayout } from "@/components/portfolio/use-header-layout";
 import { cn } from "@/lib/utils";
 
 interface PortfolioHeaderProps {
@@ -47,6 +52,11 @@ interface PortfolioHeaderProps {
 
 type NavKey = "gallery" | "about" | "contact";
 
+/** 並びの id(「∨」の aria-controls が指す)。ヘッダーは 1 ページに 1 つ。 */
+const NAV_ID = "portfolio-nav";
+/** 「∨」の読み上げの名前(開閉の状態は aria-expanded が伝えるので、開閉で替えない)。 */
+const NAV_TOGGLE_LABEL = "ページの一覧";
+
 export function PortfolioHeader({
   slug,
   displayName,
@@ -76,26 +86,92 @@ export function PortfolioHeader({
   // ヘッダーとフッターの © は同じ名前: 英字名があればそれ、無ければ和名。
   const name = displayNameEn || displayName;
 
+  const h = useHeaderLayout(pathname);
+  const { headerRef, rowRef, nameRef, navRef, markerRef, chevronRef } = h;
+  const { mode, hidden, navTop, openTop } = h.layout;
+  const isOverlap = mode === "overlap";
+  const navOpen = isOverlap && h.open;
+  // 「∨」は並びが全部隠れた時(開いている間は「∧」として残す)だけ見える。場所は常に取る。
+  const chevronVisible = isOverlap && (hidden || h.open);
+  const navStyle =
+    navTop !== null && openTop !== null
+      ? ({
+          "--hdr-nav-top": `${navTop}px`,
+          "--hdr-open-top": `${openTop}px`,
+        } as CSSProperties)
+      : undefined;
+
   return (
-    <header className="flex-none bg-paper px-side pt-hdr-top">
-      <div className="flex items-center justify-between gap-3">
-        {/* wrap-anywhere: 空白の無い長い名前でも h1 の幅で折り返し、右の本人メニューのボタンに重ならない */}
-        <h1 className="min-w-0 font-latin text-name font-normal tracking-name text-ink wrap-anywhere">
-          <Link
-            href={base}
-            className="relative no-underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-          >
-            {name}
-          </Link>
-        </h1>
-        {owner && (
-          <HamburgerButton onClick={() => setDrawerOpen((o) => !o)} />
-        )}
-      </div>
+    <>
+      <header
+        ref={headerRef}
+        data-hdr-tall={mode === "tall" ? "" : undefined}
+        className="sticky top-0 z-20 flex-none bg-paper px-side pt-hdr-top pb-hdr-nav"
+      >
+        <div ref={rowRef} className="flex items-center justify-between gap-3">
+          {/* wrap-anywhere: 空白の無い長い名前でも h1 の幅で折り返し、右のボタンに重ならない */}
+          <h1 className="min-w-0 font-latin text-name font-normal tracking-name text-ink wrap-anywhere">
+            <Link
+              ref={nameRef}
+              href={base}
+              onClick={h.close}
+              className="relative no-underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            >
+              {name}
+            </Link>
+          </h1>
+          <div className="-mr-2.5 flex flex-none items-center">
+            {/* 高さ 0 の入れ物: 44px のボタンが行の高さを変えない(行の縦の中央に置く) */}
+            <span className="flex h-0 items-center">
+              <HeaderIconButton
+                ref={chevronRef}
+                label={NAV_TOGGLE_LABEL}
+                expanded={navOpen}
+                controls={NAV_ID}
+                invisible={!chevronVisible}
+                onClick={h.toggle}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 12"
+                  className="h-3 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  data-dir={navOpen ? "up" : "down"}
+                >
+                  <polyline points={navOpen ? "1,11 10,2 19,11" : "1,1 10,10 19,1"} />
+                </svg>
+              </HeaderIconButton>
+            </span>
+            {owner && (
+              <HeaderIconButton
+                label="メニューを開く"
+                onClick={() => setDrawerOpen((o) => !o)}
+                className="flex-col gap-1.5"
+              >
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className="block h-px w-[22px] bg-ink" />
+                ))}
+              </HeaderIconButton>
+            )}
+          </div>
+        </div>
+      </header>
 
       <nav
+        ref={navRef}
+        id={NAV_ID}
         aria-label="ポートフォリオ"
-        className="mt-hdr-nav flex justify-end gap-nav-gap font-latin text-nav font-normal tracking-latin"
+        data-hdr-mode={mode ?? undefined}
+        data-hdr-open={navOpen ? "" : undefined}
+        style={navStyle}
+        className={cn(
+          "hdr-nav flex gap-nav-gap self-end font-latin text-nav font-normal tracking-latin",
+          // 本人の並びは、ハンバーガー(の左の「∨」)の左に寄せる(スクロールの前から)。
+          owner ? "[--hdr-shift:46px]" : "[--hdr-shift:0px]",
+          isOverlap && hidden && !navOpen && "invisible",
+        )}
       >
         {items.map(({ key, href }) => {
           const active = key === activeKey;
@@ -104,6 +180,7 @@ export function PortfolioHeader({
               key={key}
               href={href}
               aria-current={active ? "page" : undefined}
+              onClick={h.close}
               className={cn(
                 // タップ領域 44px: 見える箱は縦 padding 6px のまま、before で当たり判定だけ広げる。
                 "relative border-b border-transparent py-1.5 no-underline",
@@ -118,7 +195,11 @@ export function PortfolioHeader({
         })}
       </nav>
 
-      {/* 本人メニュー(ドロワー + モーダル4 + トースト)。owner かつ設定がある時のみ mount */}
+      {/* 並びの元の下端の位置を測る印(高さ 0)。並びが動いても元の位置に残る。 */}
+      <div ref={markerRef} aria-hidden="true" className="h-0" />
+
+      {/* 本人メニュー(ドロワー + モーダル4 + トースト)。owner かつ設定がある時のみ mount。
+          帯の外に置く(帯の重なりの文脈にドロワーが閉じ込められない)。 */}
       {owner && ownerSettings && (
         <OwnerMenu
           slug={ownerSettings.currentSlug}
@@ -132,25 +213,49 @@ export function PortfolioHeader({
           onOpenChange={setDrawerOpen}
         />
       )}
-    </header>
+    </>
   );
 }
 
-/** 本人時のハンバーガーボタン(ドロワー本体は OwnerMenu)。44px。 */
-function HamburgerButton({ onClick }: { onClick: () => void }) {
+/**
+ * ヘッダーの右のアイコンだけのボタン(本人のハンバーガー・並びの「∨」)。44px の箱・focus の輪は共通で、
+ * 中の印と属性(aria-expanded・aria-controls)だけ違う。`invisible` の間は Tab でも読み上げでも飛ばされる。
+ */
+function HeaderIconButton({
+  ref,
+  label,
+  onClick,
+  expanded,
+  controls,
+  invisible = false,
+  className,
+  children,
+}: {
+  ref?: Ref<HTMLButtonElement>;
+  label: string;
+  onClick: () => void;
+  expanded?: boolean;
+  controls?: string;
+  invisible?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <button
+      ref={ref}
       type="button"
-      aria-label="メニューを開く"
+      aria-label={label}
+      aria-expanded={expanded}
+      aria-controls={controls}
       onClick={onClick}
       className={cn(
-        "-mr-2.5 flex size-11 flex-none flex-col items-center justify-center gap-1.5",
+        "flex size-11 flex-none items-center justify-center",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
+        invisible && "invisible",
+        className,
       )}
     >
-      {[0, 1, 2].map((i) => (
-        <span key={i} className="block h-px w-[22px] bg-ink" />
-      ))}
+      {children}
     </button>
   );
 }

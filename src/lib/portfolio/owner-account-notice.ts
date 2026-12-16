@@ -6,9 +6,9 @@
 
 import type { ProductsState } from "@/components/portfolio/ProductsView";
 
-import type { FetchMediaResult } from "./fetch-media";
 import { formatJstDateTime, parseTime } from "./jst-date";
 import { purgeDisplayDate } from "./purge-date";
+import type { PortfolioMedia } from "./works-page";
 
 /** 本人に出す知らせ。 */
 export type OwnerAccountNotice =
@@ -70,11 +70,20 @@ export function restoredNoticeFrom(
  * deauthorized・restored の知らせ(作品の欄の上)は別の部品が出し、下の欄は今のまま。
  */
 export function galleryStateFor(
-  media: FetchMediaResult,
+  media: PortfolioMedia,
   owner: boolean,
   notice: OwnerAccountNotice | null,
 ): ProductsState {
-  if (media.kind === "ok") return { kind: "ok", works: media.works };
+  if (media.kind === "ok") {
+    return {
+      kind: "ok",
+      works: media.works,
+      next: media.next,
+      broken: media.broken,
+      fetchedAt: media.fetchedAt,
+      ageMs: media.ageMs,
+    };
+  }
   if (owner && notice?.kind === "reauth_required") return { kind: "reauth" };
   return { kind: "updating" };
 }

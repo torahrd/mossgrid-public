@@ -23,6 +23,10 @@
 //   一覧は作り直さない(タイル・読んだ画像・縦横比・動画の長さがそのまま残る)。戻る(close・ブラウザの戻る・ヘッダーの
 //   gallery と作家名のリンク)で一覧の押した位置・押したタイルへ戻る。開いている印は履歴の state(mgWork・mgListY)で、
 //   再読み込み・進む・別のページからの戻りでは、印を読んで開き直す(履歴は積み増さない)。作品ごとの URL は持たない。
+// - 続き(works-no-limit): 1 ページ目は 50 件。続きがある間は、一覧の下に続きの欄(`use-more-works.ts`)が出て、下へ送って欄が
+//   画面の高さ 2 つ分手前に入ると次の 50 件を取って後ろに足す(足しても前のタイルは動かない: `placeColumns` は 0..i-1 だけで決まる)。
+//   再読み込み・戻りでは、タブ(sessionStorage)に置いた作品と位置で元の位置にすぐ出し、取得から 60 秒を過ぎたページだけを裏で取り直して、
+//   位置を保ったまま差し替える(流れ図 `q-reload/flow-4.png`・spec §19.3)。履歴の項目には、一覧を見分ける乱数 `mgListKey` も持つ。
 // - γ(失効/障害): revoked と upstream_error は同一文言「現在作品を更新中です」(S-3)。
 //   ただし本人で reauth_required の時だけ、γ の代わりに知らせ(ReauthPanel)とボタンを出す。
 // - 0 件(連携済・投稿なし): 控えめメッセージ(S-4。γ とは区別)。
@@ -30,13 +34,20 @@
 // 画像と動画のバイナリは IG CDN へ直リンク取得(unoptimized、§11)。token はここに渡らない(SEC-2)。
 
 import Image from "next/image";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 
 import { IgButton } from "@/components/anon/IgButton";
 import { Caption, Notice, TextButton } from "@/components/hf";
 import { PhraseText } from "@/components/portfolio/PhraseText";
+import {
+  useMoreWorks,
+  type MoreWorksHost,
+  type InitialPage,
+  type RestoreOutcome,
+} from "@/components/portfolio/use-more-works";
 import { useVideoDuration } from "@/components/portfolio/use-video-duration";
+import { clearAllWorks } from "@/components/portfolio/works-storage";
 import { REAUTH_NOTICE_PHRASES } from "@/lib/portfolio/account-notice-copy";
 import { formatDuration, normalizeHw, placeColumns } from "@/lib/portfolio/gallery-layout";
 import type { ColumnLayout } from "@/lib/portfolio/gallery-layout";
@@ -44,12 +55,24 @@ import { stripTrailingHashtags, type Work } from "@/lib/portfolio/instagram-medi
 import { cn } from "@/lib/utils";
 
 export type ProductsState =
-  | { kind: "ok"; works: Work[] }
+  | {
+      kind: "ok";
+      works: Work[];
+      /** 続きの印(null = もう無い)。 */
+      next: string | null;
+      /** 続きがあるのに印を作れない。 */
+      broken: boolean;
+      /** サーバーが Instagram から取り始めた時刻と、渡した時までの経過(再読み込みの古さの数え始め)。 */
+      fetchedAt: number;
+      ageMs: number;
+    }
   | { kind: "updating" } // revoked / upstream_error を畳んだ γ(S-3)。
   | { kind: "reauth" }; // 本人で Instagram の許可が使えない時(reauth_required)。γ の代わり。
 
 interface ProductsViewProps {
   state: ProductsState;
+  /** 続きを求める URL(`/api/works/<slug>`)に使う。 */
+  slug: string;
 }
 
 /** 作品ごとの縦横比。hw = 高さ/幅(列の高さを数える)、ar = 幅/高さ(CSS の aspect-ratio)。 */
@@ -64,7 +87,25 @@ interface Ratio {
  */
 export const PRODUCTS_VIEW_ID = "products-view";
 
-export function ProductsView({ state }: ProductsViewProps) {
+export function ProductsView({ state, slug }: ProductsViewProps) {
+  // 1 ページ目が ok でない(γ・revoked・再認可)時は、タブに置いた作品を使わず消す(損: 使うと、作家が連携を外した後も、
+  // タブに置いた作品が出る)。
+  useEffect(() => {
+    if (state.kind !== "ok") clearAllWorks();
+  }, [state.kind]);
+  const initial = useMemo<InitialPage | null>(
+    () =>
+      state.kind === "ok"
+        ? {
+            works: state.works,
+            next: state.next,
+            broken: state.broken,
+            fetchedAt: state.fetchedAt,
+            ageMs: state.ageMs,
+          }
+        : null,
+    [state],
+  );
   return (
     <div
       id={PRODUCTS_VIEW_ID}
@@ -80,7 +121,7 @@ export function ProductsView({ state }: ProductsViewProps) {
           <ReauthPanel />
         </div>
       ) : (
-        <Grid works={state.works} />
+        initial !== null && <Grid slug={slug} initial={initial} />
       )}
     </div>
   );
@@ -163,16 +204,46 @@ function readWorkMark(): { id: string; listY: number | null; workY: number | nul
   };
 }
 
+/** 一覧を見分ける乱数(履歴の項目に入れる。タブに置く物の鍵)。 */
+function randomListKey(): string {
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * 一覧を mount した履歴の項目の `mgListKey` を読む。無ければ乱数を `replaceState` で入れる(ほかの項目の値は残す)。
+ * 作品の画面を開く `pushState` は同じ値を引き継ぐ。損: 引き継がないと、作品の画面で再読み込みした時に新しい鍵を書いて、置いた一覧を消す。
+ */
+function ensureListKey(): string {
+  const st: unknown = window.history.state;
+  const base = typeof st === "object" && st !== null ? (st as Record<string, unknown>) : {};
+  const cur = base.mgListKey;
+  if (typeof cur === "string" && cur.length > 0 && cur.length <= 64) return cur;
+  const key = randomListKey();
+  window.history.replaceState({ ...base, mgListKey: key }, "");
+  return key;
+}
+
 /** 連携済グリッド(0 件含む)と、作品の専用の画面。 */
-function Grid({ works }: { works: Work[] }) {
+function Grid({ slug, initial }: { slug: string; initial: InitialPage }) {
   // 開いている作品の id(null = 一覧)。作品が works から消えた時は描画の時に引き直し、一覧を出す。
   const [openId, setOpenId] = useState<string | null>(null);
   const [ratios, setRatios] = useState<Record<string, Ratio>>({});
   // 閉じたときのフォーカス復帰先(作品の id → タイル)。一覧は作り直されないので DOM 要素はそのまま残る。
   const tileRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const listEl = useRef<HTMLDivElement | null>(null);
   // 開く前の一覧の scrollY(戻る時に戻す値。履歴の state にも入れる)。
   const listY = useRef(0);
+  // この一覧を見分ける乱数(履歴の項目の mgListKey)。mount の commit で決める。
+  const listKey = useRef("");
+  // タブに置いた物から元の位置に出す時の scrollY(一覧を出す時だけ)。
+  const [restoreY, setRestoreY] = useState<number | null>(null);
   // タイルを押して開いた時だけ true(専用の画面はヘッダーから見せる)。開き直しでは 0 にしない。
   const scrollTopOnOpen = useRef(false);
   // 再読み込み・別のページからの戻りで開き直した時 true(一覧が作り直されて高さが変わりうる)。
@@ -182,6 +253,94 @@ function Grid({ works }: { works: Work[] }) {
   // 読めた枚の縦横比(キー = `作品の id:枚の番号`・値 = 幅 / 高さ)。専用の画面は閉じると作り直されるので、
   // 開き直しの仮の箱(読めるまでの高さ)をこの比にする。損: 正方形の箱から始めると、進むで戻した位置が、読めた後に上の枚の高さの分だけずれる。
   const slideRatios = useRef<Map<string, number>>(new Map());
+
+  const registerTile = useCallback((id: string, el: HTMLButtonElement | null) => {
+    if (el) tileRefs.current.set(id, el);
+    else tileRefs.current.delete(id);
+  }, []);
+  // 差し替えの前後で、画面の上の端のタイル(id)の画面の中の位置を保つ。作品の画面を開いている間(一覧は hidden)は、
+  // 閉じた時の戻り先(listY)を同じ考えで直す。hidden の間は、測る時だけ一瞬外す(描画はしない)。
+  const [host] = useState<MoreWorksHost>(() => {
+    // 再読み込み・戻りの後、履歴の印の作品が揃った一覧にあれば作品の画面を開き直し、無ければ一覧を置いた位置へ送る。
+    const onAssembled = (r: RestoreOutcome) => {
+      const mark = readWorkMark();
+      if (mark !== null && r.works.some((w) => w.id === mark.id)) {
+        if (mark.listY !== null) listY.current = mark.listY;
+        reopened.current = true;
+        setOpenId(mark.id);
+      } else {
+        setRestoreY(r.y);
+      }
+    };
+    const measure = <T,>(fn: (el: HTMLDivElement, wasHidden: boolean) => T): T | null => {
+      const el = listEl.current;
+      if (el === null) return null;
+      const wasHidden = el.hidden;
+      if (wasHidden) el.hidden = false;
+      try {
+        return fn(el, wasHidden);
+      } finally {
+        if (wasHidden) el.hidden = true;
+      }
+    };
+    return {
+      getTile: (id) => tileRefs.current.get(id),
+      onAssembled,
+      getY: () => (listEl.current?.hidden === true ? listY.current : window.scrollY),
+      capture: () =>
+        measure((el, wasHidden) => {
+          const base = wasHidden ? listY.current : window.scrollY;
+          const sy = window.scrollY;
+          const tiles = Array.from(
+            el.querySelectorAll<HTMLElement>("[data-gallery] > button[data-work-id]"),
+          );
+          const idx = tiles.findIndex((t) => t.getBoundingClientRect().bottom + sy > base);
+          if (idx < 0) return null;
+          return {
+            ids: tiles.map((t) => t.dataset.workId ?? ""),
+            idx,
+            offset: tiles[idx]!.getBoundingClientRect().top + sy - base,
+            hidden: wasHidden,
+          };
+        }),
+      apply: (a) => {
+        const anchor = a as { ids: string[]; idx: number; offset: number; hidden: boolean } | null;
+        if (anchor === null) return;
+        measure((el) => {
+          const byId = new Map<string, HTMLElement>();
+          for (const t of el.querySelectorAll<HTMLElement>("[data-gallery] > button[data-work-id]")) {
+            byId.set(t.dataset.workId ?? "", t);
+          }
+          // その作品が消えていれば、置いた順でその後の、残った最初の作品。
+          let target: HTMLElement | undefined;
+          for (let i = anchor.idx; i < anchor.ids.length && target === undefined; i++) {
+            target = byId.get(anchor.ids[i]!);
+          }
+          if (target === undefined) return;
+          const desired = target.getBoundingClientRect().top + window.scrollY - anchor.offset;
+          if (anchor.hidden) {
+            listY.current = desired;
+            const mark = readWorkMark();
+            if (mark !== null) {
+              window.history.replaceState(
+                { ...(window.history.state as object), mgListY: desired },
+                "",
+              );
+            }
+          } else {
+            window.scrollTo({ top: desired, behavior: "instant" });
+          }
+        });
+      },
+    };
+  });
+
+  const { works, tailVisible, tail, tailRef, retry, restoreOnMount } = useMoreWorks({
+    slug,
+    initial,
+    openId,
+    host,
+  });
 
   const openWork = openId === null ? undefined : works.find((w) => w.id === openId);
   const openWorkId = openWork?.id ?? null;
@@ -204,21 +363,35 @@ function Grid({ works }: { works: Work[] }) {
     if (mark !== null) window.history.back();
   }, []);
 
-  // 開き直し(再読み込み・別のページからの戻り): 一覧の入れ物が mount した commit(描画の前)に、履歴の印を 1 回だけ読む。
+  // 開き直し(再読み込み・別のページからの戻り): 一覧の入れ物が mount した commit(描画の前)に、履歴の印とタブに置いた物を 1 回だけ読む。
   // useState の初期値では読まない(サーバの HTML は一覧なので hydrate が食い違う)。useEffect でも読まない
   // (戻りで一覧が 1 フレーム描かれてから替わる)。effect 本体の setState を避けるため、callback ref で読む。履歴には積まない。
+  // タブに置いた物があれば、置いた作品を並べた一覧で開き直す(流れ図の 1・2)。無ければ今のとおり、1 ページ目の作品の中から探す。
   const readMarkOnMount = useCallback(
     (el: HTMLDivElement | null) => {
+      listEl.current = el;
       if (el === null || markRead.current) return;
       markRead.current = true;
+      listKey.current = ensureListKey();
+      const restored = restoreOnMount(listKey.current);
+      if (restored !== null) {
+        host.onAssembled(restored);
+        return;
+      }
       const mark = readWorkMark();
-      if (mark === null || !works.some((w) => w.id === mark.id)) return;
+      if (mark === null || !initial.works.some((w) => w.id === mark.id)) return;
       if (mark.listY !== null) listY.current = mark.listY;
       reopened.current = true;
       setOpenId(mark.id);
     },
-    [works],
+    [restoreOnMount, host, initial.works],
   );
+
+  // タブに置いた物から出した一覧を、置いた位置へ送る(作品の画面を開かない時)。
+  useLayoutEffect(() => {
+    if (restoreY === null) return;
+    window.scrollTo({ top: restoreY, behavior: "instant" });
+  }, [restoreY]);
 
   // ブラウザの戻る・進む: 履歴の印で開閉する。履歴には積まない。
   useEffect(() => {
@@ -250,16 +423,25 @@ function Grid({ works }: { works: Work[] }) {
     return () => window.removeEventListener("popstate", onPop);
   }, [works]);
 
-  // 開いている間、Next が自前の replaceState(router.refresh など)で印を消したら戻す。
+  // Next が自前の replaceState(router.refresh・同じ URL へのリンクの移動)で履歴の state を替えたら、印と鍵を戻す。
+  // 開いている間は mgWork・mgListY・mgListKey の全部を、一覧の間は mgListKey だけを戻す(印と鍵の両方が残っていれば何もしない)。
+  // 損: 鍵が消えたままだと、次の再読み込みで新しい鍵を作り、タブに置いた一覧が消えて 1 ページ目から出る。
   useEffect(() => {
-    if (openWorkId === null || readWorkMark() !== null) return;
+    if (listKey.current === "") return;
     const st: unknown = window.history.state;
-    const base = typeof st === "object" && st !== null ? st : {};
+    const base = typeof st === "object" && st !== null ? (st as Record<string, unknown>) : {};
+    const keyKept = base.mgListKey === listKey.current;
+    if (openWorkId === null) {
+      if (keyKept) return;
+      window.history.replaceState({ ...base, mgListKey: listKey.current }, "");
+      return;
+    }
+    if (keyKept && readWorkMark() !== null) return;
     window.history.replaceState(
-      { ...base, mgWork: openWorkId, mgListY: listY.current },
+      { ...base, mgWork: openWorkId, mgListY: listY.current, mgListKey: listKey.current },
       "",
     );
-  }, [openWorkId, works]);
+  }, [openWorkId, works, initial]);
 
   // 開いている間、同じ場所へのリンク(ヘッダーの gallery・作家名)は「閉じる」にする。
   // 横取りしないと、Link の移動が起きても専用の画面が開いたまま残る。
@@ -297,7 +479,13 @@ function Grid({ works }: { works: Work[] }) {
         tile.focus({ preventScroll: true });
         if (reopened.current) {
           const r = tile.getBoundingClientRect();
-          if (r.bottom < 0 || r.top > window.innerHeight) {
+          // 画面の外か。上の境は、固定したヘッダーの帯の下端(帯の下に全部隠れた物も外)。
+          // 損: 0 のままだと、帯の下に隠れたタイルが「画面の中」と判定され、送られずに focus が見えないタイルに残る。
+          const headerBottom =
+            parseFloat(
+              getComputedStyle(document.documentElement).getPropertyValue("--hdr-fixed-h"),
+            ) || 0;
+          if (r.bottom < headerBottom || r.top > window.innerHeight) {
             tile.scrollIntoView({ block: "center" });
           }
         }
@@ -306,17 +494,7 @@ function Grid({ works }: { works: Work[] }) {
     }
   }, [openWorkId]);
 
-  if (works.length === 0) {
-    return (
-      <div className="pt-main-top">
-        <EmptyState />
-      </div>
-    );
-  }
-
-  const placed = placeColumns(works.map((w) => ratios[w.id]?.hw));
-
-  const onRatio = (id: string, w: number, h: number) => {
+  const onRatio = useCallback((id: string, w: number, h: number) => {
     if (!(w > 0) || !(h > 0)) return; // どちらかが 0 なら不明(正方形のまま)。
     const hw = normalizeHw(h / w);
     const ar = w / h;
@@ -325,15 +503,26 @@ function Grid({ works }: { works: Work[] }) {
       if (cur && cur.hw === hw && cur.ar === ar) return prev;
       return { ...prev, [id]: { hw, ar } };
     });
-  };
+  }, []);
 
-  const open = (id: string) => {
+  const open = useCallback((id: string) => {
     const y = window.scrollY;
     listY.current = y;
     scrollTopOnOpen.current = true;
-    window.history.pushState({ mgWork: id, mgListY: y }, "");
+    window.history.pushState({ mgWork: id, mgListY: y, mgListKey: listKey.current }, "");
     setOpenId(id);
-  };
+  }, []);
+
+  // 作品が 0 件で、続きも無い時(連携済・投稿なし)だけ空の表示。0 件でも続きがある(空のページ)時は、続きの欄が取りに行く。
+  if (works.length === 0 && !tailVisible) {
+    return (
+      <div className="pt-main-top">
+        <EmptyState />
+      </div>
+    );
+  }
+
+  const placed = placeColumns(works.map((w) => ratios[w.id]?.hw));
 
   return (
     <>
@@ -344,37 +533,65 @@ function Grid({ works }: { works: Work[] }) {
         data-gallery-list=""
         className="pt-main-top"
       >
-        <div data-gallery="" className="gallery">
-          {works.map((w, idx) => {
-            const p = placed.placements[idx];
-            return (
-              <Tile
-                key={w.id}
-                work={w}
-                buttonRef={(el) => {
-                  if (el) tileRefs.current.set(w.id, el);
-                  else tileRefs.current.delete(w.id);
-                }}
-                onClick={() => open(w.id)}
-                onRatio={(nw, nh) => onRatio(w.id, nw, nh)}
-                style={
-                  {
-                    "--c": p?.column ?? 0,
-                    "--top-hw": p?.topHw ?? 0,
-                    "--top-n": p?.topCount ?? 0,
-                    "--ar": ratios[w.id]?.ar ?? 1,
-                  } as CSSProperties
-                }
-              />
-            );
-          })}
-          {/* 高さは見えない空白の要素が持つ(最後の子)。md 未満では隠れる。 */}
+        {works.length > 0 && (
+          <div data-gallery="" className="gallery">
+            {works.map((w, idx) => {
+              const p = placed.placements[idx];
+              return (
+                <Tile
+                  key={w.id}
+                  work={w}
+                  column={p?.column ?? 0}
+                  topHw={p?.topHw ?? 0}
+                  topCount={p?.topCount ?? 0}
+                  ar={ratios[w.id]?.ar ?? 1}
+                  registerTile={registerTile}
+                  onOpen={open}
+                  onRatio={onRatio}
+                />
+              );
+            })}
+            {/* 高さは見えない空白の要素が持つ(最後の子)。md 未満では隠れる。 */}
+            <div
+              aria-hidden="true"
+              className="gallery-spacer"
+              style={spacerVars(placed)}
+            />
+          </div>
+        )}
+        {tailVisible && (
+          // 続きの欄: 続きがある間(と失敗の間)だけ。高さは 44px のまま(字とボタンが差し替わっても下が動かない)。
           <div
-            aria-hidden="true"
-            className="gallery-spacer"
-            style={spacerVars(placed)}
-          />
-        </div>
+            ref={tailRef}
+            tabIndex={-1}
+            data-gallery-tail=""
+            className="mt-vgap min-h-11 focus-visible:outline-none"
+          >
+            {tail === "loading" && (
+              <div
+                role="status"
+                className="flex min-h-11 items-center font-ui text-small tracking-jp text-ink-muted"
+              >
+                読み込んでいます…
+              </div>
+            )}
+            {tail === "failed" && (
+              <div role="alert">
+                <Notice
+                  tone="error"
+                  mark="regular"
+                  action={
+                    <TextButton variant="ink" onClick={retry}>
+                      もう一度読み込む
+                    </TextButton>
+                  }
+                >
+                  続きの作品を読み込めませんでした。
+                </Notice>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {openWork !== undefined && (
         <WorkScreen work={openWork} closeRef={closeRef} onClose={closeWork} ratios={slideRatios} />
@@ -424,20 +641,29 @@ function VideoMark({
   );
 }
 
-/** グリッドタイル: 元の縦横比のカバー画像のみ(年・札・角丸・外枠なし)。 */
-function Tile({
+/**
+ * グリッドタイル: 元の縦横比のカバー画像のみ(年・札・角丸・外枠なし)。
+ * `memo` で包み、渡す物を作品・数の値・安定した関数だけにする。損: 数千件まで足した一覧で、画像が 1 枚読めるたびに全部のタイルを描き直す。
+ */
+const Tile = memo(function Tile({
   work,
-  buttonRef,
-  onClick,
+  column,
+  topHw,
+  topCount,
+  ar,
+  registerTile,
+  onOpen,
   onRatio,
-  style,
 }: {
   work: Work;
-  buttonRef: (el: HTMLButtonElement | null) => void;
-  onClick: () => void;
+  column: number;
+  topHw: number;
+  topCount: number;
+  ar: number;
+  registerTile: (id: string, el: HTMLButtonElement | null) => void;
+  onOpen: (id: string) => void;
   /** 画像が読めたときの naturalWidth / naturalHeight。 */
-  onRatio: (w: number, h: number) => void;
-  style: CSSProperties;
+  onRatio: (id: string, w: number, h: number) => void;
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const first = work.slides[0];
@@ -445,12 +671,20 @@ function Tile({
   const isVideo = first?.kind === "VIDEO";
   return (
     <button
-      ref={buttonRef}
+      ref={(el) => registerTile(work.id, el)}
       type="button"
-      onClick={onClick}
+      data-work-id={work.id}
+      onClick={() => onOpen(work.id)}
       aria-label={work.year ? `${work.year} の作品を開く` : "作品を開く"}
       className="gallery-tile group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
-      style={style}
+      style={
+        {
+          "--c": column,
+          "--top-hw": topHw,
+          "--top-n": topCount,
+          "--ar": ar,
+        } as CSSProperties
+      }
     >
       <div
         ref={boxRef}
@@ -467,7 +701,7 @@ function Tile({
             className="object-cover transition-opacity duration-200 group-hover:opacity-90"
             onLoad={(e) => {
               const img = e.currentTarget;
-              onRatio(img.naturalWidth, img.naturalHeight);
+              onRatio(work.id, img.naturalWidth, img.naturalHeight);
             }}
           />
         )}
@@ -477,7 +711,7 @@ function Tile({
       </div>
     </button>
   );
-}
+});
 
 /** 作品の専用の画面: close → 全部の枚(縦 1 列・作品の順)→ 年 → 本文。フッターは CSS で隠れる。 */
 function WorkScreen({
