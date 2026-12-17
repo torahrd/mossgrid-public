@@ -11,6 +11,7 @@
 //
 // Next.js 16: searchParams は Promise → await する。SEC-2: 内部詳細は文言に出さない。
 
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AuthShell } from "@/components/anon/AuthShell";
@@ -18,6 +19,9 @@ import { IgButton } from "@/components/anon/IgButton";
 import { Notice } from "@/components/hf";
 import { sanitizeNext } from "@/lib/auth/auth-flow";
 import { loginErrorMessage } from "@/lib/anon/login-error";
+
+// 題は見出し(おかえりなさい)と別の語にする。
+export const metadata: Metadata = { title: "ログイン" };
 
 interface LoginPageProps {
   searchParams: Promise<{ error?: string; next?: string }>;

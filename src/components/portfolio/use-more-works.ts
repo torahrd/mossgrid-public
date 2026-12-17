@@ -1,6 +1,6 @@
 "use client";
 
-// portfolio/use-more-works.ts — 作品の一覧の続き(51 件目より後)を取る・再読み込みと戻りで元の位置に出す(works-no-limit §1.6〜§1.8)。
+// portfolio/use-more-works.ts — 作品の一覧の続き(1 ページ目より後)を取る・再読み込みと戻りで元の位置に出す(works-no-limit §1.6〜§1.8)。
 //
 // 普段の続き(§1.7):
 //   - 続きの欄(`tailRef`)を IntersectionObserver(`rootMargin: "0px 0px 200% 0px"` = 画面の高さ 2 つ分手前)で見る。交わったら
@@ -17,6 +17,14 @@
 //     置いた作品の数に届くか終わりまで順に読み直す。失敗したページは置いた物のまま。差し替えの前後で、画面の上の端のタイルの位置を保つ。
 //   - 作品の鍵が欠けた時(容量の超過)は、1 ページ目を出したまま、欠けたページを同時に求め、揃ったら元の位置へ送る(揃う前に利用者が触れたら送らない)。
 //   - 読み直しの間は、続きの欄の見張りで取らない(重なりと順の乱れを出さない)。
+// 画像の縦横比(reload-column-ratio): 列は縦横比で決まり、縦横比は画像の読み込み(onLoad)で分かる。再読み込みで画像の URL が変わると、画面より
+//   上の `loading="lazy"` の画像は読まれず、比が分からないまま(1 として)並んで列が入れ替わる。そこで、読めた比を `:r`(works-storage.ts)に置き、
+//   一覧の mount の commit で `host.seedRatios` へ渡す。続きの無い一覧(10 件以下)でも置く。書く時機は `visibilitychange`(hidden)・`pagehide`・
+//   一覧の unmount で、前に書いてから比が変わった時(`host.takeRatios` が返した時)だけ。
+// 続きの無い一覧の位置(reload-column-ratio の 5b): 続きの無い一覧は meta を置かないので位置も置かず、ブラウザーが hydrate の前(比が入る前の
+//   正方形の並び)に位置を戻したまま、比が入って並びが伸びても誰も直さなかった。そこで `:y`(works-storage.ts)に hidden・pagehide で毎回 `y` を置き、
+//   次の文書の mount の commit で読んで(`takeAloneY`)、比の入った後に元の位置へ送り直す。見える状態に戻った時(`visibilitychange` の visible と
+//   bfcache から戻った時の `pageshow`)に消す。bfcache から戻った時は、`:r` もほかの文書に消されたかもしれないので、次の書く時機に全部を書き直す(`markRatiosDirty`)。損(消さないと): タブを切り替えて戻り、さらに送ってから about へ行って戻ると、古い `:y` へ送ってしまう。
 // 置く物にも送る物にも、token・`paging.next`・IG の利用者 ID の欄は入らない(SEC-2)。
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +39,7 @@ import {
   reconcilePage,
   resyncStart,
   type StoredMeta,
+  type StoredRatios,
   type WorksPage,
 } from "@/lib/portfolio/works-page";
 
@@ -82,6 +91,15 @@ export interface MoreWorksHost {
   getTile: (id: string) => HTMLElement | undefined;
   /** 作品の鍵が欠けた時、揃って並べた後に呼ぶ(元の位置へ送る・作品の画面を開く)。 */
   onAssembled: (outcome: RestoreOutcome) => void;
+  /**
+   * タブに置いた比(作品の id → [naturalWidth, naturalHeight])を、まだ比の無い作品に入れる。一覧の mount の commit で呼ぶ。
+   * 置いてある物と同じなので、書き直しの印(`takeRatios`)は付けない。
+   */
+  seedRatios: (ratios: StoredRatios) => void;
+  /** 前に書いてから比が変わっていれば、覚えている比の全部(種と画像の onLoad の和)を返して印を下ろす。変わっていなければ null。 */
+  takeRatios: () => Record<string, [number, number]> | null;
+  /** タブの `:r` がほかの文書に消されたかもしれない時(bfcache から戻った時)に、次の書く時機で比の全部を書き直す(覚えている比が 1 件以上ある時だけ印を上げる)。 */
+  markRatiosDirty: () => void;
 }
 
 /** 置いた一覧から元の位置に出す時の戻り(開き直しと位置合わせは呼び出し側)。 */
@@ -217,6 +235,10 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
   const failedMarkC = useRef<string | null>(null);
   const listKeyRef = useRef<string | null>(null);
   const persisted = useRef(false);
+  /** 続きの無い一覧の置いた位置(`restoreOnMount` が読む。`takeAloneY` が 1 回だけ返す)。 */
+  const aloneY = useRef<number | null>(null);
+  /** 作品の欠けた時(`runMissing`)の、2 ページ目より後を並べ終えるまで true。その間は、比を今の一覧の id で絞らずに書く。 */
+  const assembling = useRef(false);
   const pendingFocus = useRef<{ id: string } | "button" | null>(null);
   const pendingJob = useRef<{ refresh?: RefreshJob; missing?: MissingJob } | null>(null);
   const pendingSwap = useRef<{
@@ -315,23 +337,70 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
     });
   }, [initial, commit]);
 
-  // 一覧の位置 `y` だけを、`visibilitychange`(hidden)と `pagehide` で書く。scroll のたびには書かない。
+  /**
+   * 前に書いてから変わった比を取り(`host.takeRatios`)、今の一覧にある id で絞る。変わっていなければ null。
+   * 絞るのは、消えた作品の分を置き続けないため。ただし作品の欠けた時の、2 ページ目より後を並べ終えるまでは絞らない
+   * (損: 絞ると、揃う前に hidden が来た時に、まだ一覧に無い 2 ページ目より後の比が消える)。
+   */
+  const takeRatiosToWrite = useCallback((): Record<string, [number, number]> | null => {
+    const taken = optsRef.current.host.takeRatios();
+    if (taken === null) return null;
+    if (assembling.current) return taken;
+    const ids = new Set<string>();
+    for (const p of listRef.current.pages) for (const w of p.works) ids.add(w.id);
+    return Object.fromEntries(Object.entries(taken).filter(([id]) => ids.has(id)));
+  }, []);
+
+  // 一覧の位置 `y` と比を、`visibilitychange`(hidden)と `pagehide` で書く。scroll のたびには書かない。
+  // 一覧を置いた時は meta と `:r`、置いていない時(続きの無い一覧)は `:r` と `:y`(位置)。
+  // 見える状態に戻った時(`visibilitychange` の visible・bfcache から戻った時の `pageshow`)は `:y` を消す。
   useEffect(() => {
     const write = () => {
       const key = listKeyRef.current;
-      if (key === null || !persisted.current) return;
-      storage.writeMeta(key, metaOf(listRef.current));
+      if (key === null) return;
+      const ratios = takeRatiosToWrite();
+      if (persisted.current) {
+        storage.writeMeta(key, metaOf(listRef.current), ratios ?? undefined);
+      } else {
+        if (ratios !== null) storage.writeRatios(key, ratios, { alone: true });
+        storage.writeAloneY(key, optsRef.current.host.getY());
+      }
+    };
+    const clearY = () => {
+      const key = listKeyRef.current;
+      if (key !== null) storage.clearY(key);
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") write();
+      else if (document.visibilityState === "visible") clearY();
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      clearY();
+      // 同じタブのほかの文書(別の作家のページなど)が、この文書の `:r` を消したかもしれない。次の書く時機に全部を書き直す。
+      optsRef.current.host.markRatiosDirty();
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", write);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", write);
+      window.removeEventListener("pageshow", onPageShow);
     };
-  }, [metaOf]);
+  }, [metaOf, takeRatiosToWrite]);
+
+  // 一覧の unmount で、変わった比だけ `:r` に書く(Next の画面の移動では `pagehide` が来ない。about へのリンクから 60 秒を過ぎて戻る時も、
+  // 同じ `restoreOnMount` を通るため)。meta は書かない。
+  useEffect(
+    () => () => {
+      const key = listKeyRef.current;
+      if (key === null) return;
+      const ratios = takeRatiosToWrite();
+      if (ratios !== null) storage.writeRatios(key, ratios, { alone: !persisted.current });
+    },
+    [takeRatiosToWrite],
+  );
 
   // ── 普段の続き(1.7) ──
 
@@ -834,6 +903,8 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
       }
       const nextList: ListState = { pages: recs, next, broken };
       commit(nextList);
+      // 並べ終えた(利用者が触れたかに関わらず)。これからの書く時機は、今の一覧の id で絞る。
+      assembling.current = false;
       pendingSwap.current = { anchor: null, pages: recs.map((_, i) => i) };
       setSwapSeq((n) => n + 1);
       setRefreshing(false);
@@ -879,7 +950,14 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
       listRef.current = base;
 
       const stored = storage.readStoredList(listKey, slug);
+      // 置いた比は、置いた一覧の有無(続きの無い一覧・作品の欠けた時を含む)に関わらず読んで渡す。meta が形の外れで消された時は、
+      // `:r` も消えているので空。一覧と同じ commit で比が入るので、置いた位置へ送る時は比の入った後の高さになる。
+      const ratios = storage.readRatios(listKey);
+      if (Object.keys(ratios).length > 0) optsRef.current.host.seedRatios(ratios);
+      // 続きの無い一覧の置いた位置(読んで消す)。使うのは置いた一覧が無い時だけ(置いた一覧がある時は meta の `y` を使う)。
+      const placedY = storage.takeY(listKey);
       if (stored === null) {
+        aloneY.current = placedY;
         // 初めて開いた・置いた物が無い: 1 ページ目から(今の SSR のまま)。続きがある時だけ、1 ページ目を置いておく。
         if (initial.next !== null) persist(base, [0]);
         return null;
@@ -887,7 +965,8 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
       persisted.current = true;
 
       if (stored.pages.some((p) => p === null)) {
-        // 作品の欠けた時。
+        // 作品の欠けた時。2 ページ目より後を並べ終える(`runMissing`)まで、比を今の一覧の id で絞らずに書く。
+        assembling.current = true;
         pendingJob.current = {
           missing: { meta: stored.meta, ssrRec, ssrNext: initial.next, ssrBroken: initial.broken },
         };
@@ -935,6 +1014,13 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
     [initial, slug, commit, persist],
   );
 
+  /** 続きの無い一覧の置いた位置を、1 回だけ返す(`restoreOnMount` が null の後に呼ぶ。無ければ null)。 */
+  const takeAloneY = useCallback((): number | null => {
+    const y = aloneY.current;
+    aloneY.current = null;
+    return y;
+  }, []);
+
   const visible = list.next !== null || list.broken || tail === "failed";
 
   return {
@@ -945,6 +1031,7 @@ export function useMoreWorks(options: UseMoreWorksOptions) {
     tailRef: setTailEl,
     retry,
     restoreOnMount,
+    takeAloneY,
     /** 次のページの印(テスト・欄の描画用)。 */
     hasMore: list.next !== null,
     pageCount: list.pages.length,

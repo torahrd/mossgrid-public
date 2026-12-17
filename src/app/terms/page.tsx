@@ -1,25 +1,35 @@
 // 規約 `/terms`(spec §19.3 / §10 / §17)。Server Component。
 // 部品は anon/legal/LegalParts.tsx、運営者の名前・窓口は anon/legal/operator.ts の `OPERATOR` だけから出す。
 
+import type { Metadata } from "next";
+
 import { LegalShell } from "@/components/anon/LegalShell";
 import {
   LegalH2,
   LegalRevised,
   OperatorContact,
-  OperatorIntro,
   P,
   UL,
 } from "@/components/anon/legal/LegalParts";
+import { OPERATOR } from "@/components/anon/legal/operator";
+
+/** 見出しと題で同じ字を使う。 */
+const TITLE = "利用規約";
+
+export const metadata: Metadata = { title: TITLE };
 
 export default function TermsPage() {
   return (
-    <LegalShell eyebrow="TERMS" title="利用規約">
-      <LegalRevised date="2026.12.16" />
+    <LegalShell eyebrow="TERMS" title={TITLE}>
+      <LegalRevised date="2026.12.17" />
       <LegalH2>第 1 条(この規約について)</LegalH2>
       <P>
         {[
           "MossGrid(以下「本サービス」)は、Instagram の投稿を利用して、作品を並べたポートフォリオのページを作成し、公開するためのサービスです。",
-          <OperatorIntro key="operator" doc="terms" />,
+          "本サービスは、",
+          OPERATOR.name,
+          "(以下「運営者」)が運営します。",
+          "住所は掲載していませんが、第 16 条の窓口へお求めいただければ、遅滞なく回答します。",
         ]}
       </P>
       <P>

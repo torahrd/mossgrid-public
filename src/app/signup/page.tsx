@@ -3,6 +3,7 @@
 // AuthShell(eyebrow SIGN UP)+ IgButton(client)+ 注意書き 3 点 + 規約同意文(チェックボックス
 // ではなく文言下リンク = /terms /privacy への実リンク、spec §19.3)+ /login 誘導。
 
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AuthShell } from "@/components/anon/AuthShell";
@@ -16,9 +17,14 @@ const NOTES = [
   "連携はいつでも解除できます。",
 ] as const;
 
+/** 見出しと題で同じ字を使う。 */
+const TITLE = "はじめる";
+
+export const metadata: Metadata = { title: TITLE };
+
 export default function SignupPage() {
   return (
-    <AuthShell eyebrow="SIGN UP" title="はじめる" sub="Instagram のアカウントで続けます。">
+    <AuthShell eyebrow="SIGN UP" title={TITLE} sub="Instagram のアカウントで続けます。">
       <IgButton />
 
       {/* 注意書き 3 点 */}

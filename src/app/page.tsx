@@ -4,12 +4,23 @@
 // 静的サンプルは実体ポートフォリオへリンクしない(spec §19.1「静的イメージ・実体へリンクしない」)。
 // 削除完了 Cookie を cookies() で Server 検出し、存在時のみ DeletionToast を一度きり描画(§8/§19.2)。
 
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 
 import { AnonFooter } from "@/components/anon/AnonFooter";
 import { DeletionToast } from "@/components/anon/DeletionToast";
 import { LpCta } from "@/components/anon/LpCta";
 import { AnonNav, Img, SERVICE } from "@/components/hf";
+
+/** 見出しと説明の字(画面と、検索結果・共有カードの題・説明で同じ字を使う)。 */
+const HEADING = "作品を、ひとつの場所に。";
+const LEAD = "Instagram とつないで、あなたの作品をまとめて公開する。";
+
+// 題は root の template を使わず「MossGrid | 見出し」を組んで渡す(同じ階層の root layout には template が効かない)。
+export const metadata: Metadata = {
+  title: { absolute: `${SERVICE} | ${HEADING}` },
+  description: LEAD,
+};
 
 /** 削除完了 Cookie 名(spec §8: `account-deletion-toast`、HttpOnly/maxAge=30)。 */
 const DELETION_TOAST_COOKIE = "account-deletion-toast";
@@ -61,10 +72,10 @@ export default async function Home() {
         <div>
           <h1 className="break-keep font-ui text-display font-thin leading-[1.5] tracking-[0.08em] text-ink">
             {/* break-keep: 句読点でだけ折り返す(「に。」だけが次の行に落ちるのを防ぐ) */}
-            作品を、ひとつの場所に。
+            {HEADING}
           </h1>
           <div className="mt-8 max-w-[460px] font-ui text-body leading-[2.1] tracking-jp text-ink">
-            Instagram とつないで、あなたの作品をまとめて公開する。
+            {LEAD}
           </div>
           <div className="mt-8 flex w-full">
             <LpCta />

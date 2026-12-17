@@ -20,6 +20,7 @@ import { createAdminClient, createClient } from "@/lib/supabase/server";
 
 import { fetchInstagramProfilePicture } from "./fetch-profile-picture";
 import { memoizeIgResult } from "./ig-memo";
+import { logIgOp } from "./ig-timing";
 
 /** About 画面が要する整形済みデータ(slug 行なしは null)。 */
 export interface AboutData {
@@ -118,6 +119,7 @@ export async function loadAboutData(slug: string): Promise<AboutData | null> {
  * slug → profile の解決と token の読みは毎回メモの外で行い、行が無い・token が無いときはメモを読まずに null を返す。
  */
 async function loadAvatarUrl(slug: string): Promise<string | null> {
+  const startedAt = performance.now();
   const admin = createAdminClient();
 
   const { data: profile } = await admin
@@ -127,22 +129,41 @@ async function loadAvatarUrl(slug: string): Promise<string | null> {
     .eq("url_slug", slug)
     .maybeSingle();
 
-  if (profile === null) return null;
+  // 待ちの内訳の行(`ig-timing.ts`)。slug・id・token は渡さない(固定の語と数だけ)。
+  if (profile === null) {
+    const ms = performance.now() - startedAt;
+    logIgOp({ op: "avatar", resolveMs: ms, totalMs: ms, memo: "none", result: "not_found" });
+    return null;
+  }
 
   const { data: token, error: tokenError } = await admin
     .schema("private")
     .rpc("read_instagram_token", { p_profile_id: profile.id });
+  const resolveMs = performance.now() - startedAt;
 
   // token 読取失敗 / token 無し(未連携・失効後)→ アバター無し(本文は描画継続)。
   if (tokenError !== null || token === null || token === "") {
+    logIgOp({ op: "avatar", resolveMs, totalMs: resolveMs, memo: "none", result: "revoked" });
     return null;
   }
 
+  // この呼び出しが IG を取ったか(`fill` が動いたか)。
+  let filled = false;
   const memo = await memoizeIgResult<string | null>({
     kind: "avatar",
     profileId: profile.id,
     isOk: (url) => url !== null,
-    fill: () => fetchInstagramProfilePicture(profile.instagram_user_id, token),
+    fill: () => {
+      filled = true;
+      return fetchInstagramProfilePicture(profile.instagram_user_id, token);
+    },
+  });
+  logIgOp({
+    op: "avatar",
+    resolveMs,
+    totalMs: performance.now() - startedAt,
+    memo: filled ? "fresh" : "reused",
+    result: memo.value === null ? "upstream_error" : "ok",
   });
   return memo.value;
 }

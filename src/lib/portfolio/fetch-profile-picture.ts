@@ -17,7 +17,10 @@
  *   一切載せない。例外は捕捉して null へ畳むだけで再送出しない。
  * - SSRF 防御: ホスト・パス・fields はリテラル固定。igUserId はパス segment、token は
  *   query param のみ(リクエスト由来値で URL を組み立てない)。
+ * - 待ちの内訳のログ(`ig-timing.ts` の `call=avatar` の行)は、固定の語と数だけ(URL・id・例外 message は渡さない)。
  */
+
+import { classifyThrown, logIgCall, type IgCallResult } from "./ig-timing";
 
 /** IG Graph のホスト(SSRF 防御のためリテラル固定)。 */
 const IG_GRAPH_HOST = "graph.instagram.com";
@@ -90,29 +93,59 @@ export async function fetchInstagramProfilePicture(
   url.searchParams.set("fields", PROFILE_FIELDS);
   url.searchParams.set("access_token", token);
 
-  let response: Response;
+  const startedAt = performance.now();
+  let status = 0;
+  let result: IgCallResult = "network";
+  let picture: string | null = null;
   try {
-    response = await doFetch(url, {
-      method: "GET",
-      // 3xx を追従しない(発信先を固定ホストの外へ出さない。spec §12)。3xx は !response.ok で null。
-      redirect: "manual",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      cache: "no-store",
+    let response: Response;
+    try {
+      response = await doFetch(url, {
+        method: "GET",
+        // 3xx を追従しない(発信先を固定ホストの外へ出さない。spec §12)。3xx は !response.ok で null。
+        redirect: "manual",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        cache: "no-store",
+      });
+    } catch (error) {
+      // network / timeout(TimeoutError)等。message を伝播させない(SEC-2)。
+      result = classifyThrown(error);
+      return null;
+    }
+    status = response.status;
+
+    // 4xx(失効)も 5xx(上流障害)も区別せず null(空円表示)。ログだけ種類を分ける。
+    if (!response.ok) {
+      result =
+        status === 429
+          ? "throttled"
+          : status >= 300 && status < 400
+            ? "redirect"
+            : status >= 400 && status < 500
+              ? "client_error"
+              : "http_error";
+      return null;
+    }
+
+    let json: unknown;
+    try {
+      json = await response.json();
+    } catch {
+      result = "bad_body";
+      return null;
+    }
+
+    result = "ok";
+    picture = extractProfilePictureUrl(json);
+    return picture;
+  } finally {
+    logIgCall({
+      call: "avatar",
+      limit: null,
+      status,
+      result,
+      works: picture === null ? 0 : 1,
+      ms: performance.now() - startedAt,
     });
-  } catch {
-    // network / timeout(AbortError)等。message を伝播させない(SEC-2)。
-    return null;
   }
-
-  // 4xx(失効)も 5xx(上流障害)も区別せず null(空円表示)。
-  if (!response.ok) return null;
-
-  let json: unknown;
-  try {
-    json = await response.json();
-  } catch {
-    return null;
-  }
-
-  return extractProfilePictureUrl(json);
 }

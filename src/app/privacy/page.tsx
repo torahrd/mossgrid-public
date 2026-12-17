@@ -1,5 +1,7 @@
 // プライバシー `/privacy`(spec §19.3 / §10 / §17)。Server Component。
-// 部品は anon/legal/LegalParts.tsx、運営者の名前・住所の出し方・窓口は anon/legal/operator.ts の `OPERATOR` だけから出す。
+// 部品は anon/legal/LegalParts.tsx、運営者の名前・窓口は anon/legal/operator.ts の `OPERATOR` だけから出す。
+
+import type { Metadata } from "next";
 
 import { LegalShell } from "@/components/anon/LegalShell";
 import {
@@ -10,17 +12,29 @@ import {
   LegalTable,
   OL,
   OperatorContact,
-  OperatorIntro,
   P,
   UL,
 } from "@/components/anon/legal/LegalParts";
+import { OPERATOR } from "@/components/anon/legal/operator";
+
+/** 見出しと題で同じ字を使う。 */
+const TITLE = "プライバシーポリシー";
+
+export const metadata: Metadata = { title: TITLE };
 
 export default function PrivacyPage() {
   return (
-    <LegalShell eyebrow="PRIVACY" title="プライバシーポリシー">
-      <LegalRevised date="2026.12.16" />
+    <LegalShell eyebrow="PRIVACY" title={TITLE}>
+      <LegalRevised date="2026.12.17" />
       <LegalH2>第 1 条(運営者)</LegalH2>
-      <OperatorIntro doc="privacy" />
+      <P>
+        {[
+          "MossGrid(以下「本サービス」)は、",
+          OPERATOR.name,
+          "(以下「運営者」)が運営します。",
+          "住所は掲載していませんが、第 13 条の窓口へお求めいただければ、遅滞なく回答します。",
+        ]}
+      </P>
       <P>
         {[
           "このプライバシーポリシーは、本サービスが、登録して自分のページを持つ方(以下「利用者」)と、そのページを閲覧する方(以下「訪問者」)の情報を、どのように取り扱うかを説明するものです。",

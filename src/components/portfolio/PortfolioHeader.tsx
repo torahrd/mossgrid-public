@@ -12,9 +12,16 @@
 // - OwnerMenu は帯の外(帯の重なりの文脈にドロワーを閉じ込めない)。
 // - 外したもの: 区切り線・肩書(headline)・訪問者 CTA(フッターへ移した)。
 //
+// - 押した直後の下線(spec §19.4「押した直後」):
+//   並びのリンクを押すと、サーバーの返事を待たずに、押したリンクへ今の現在地と同じ 1px の ink の下線を移す
+//   (今の現在地の下線は同時に消える)。「読み込んでいます…」は出さず、作品が届くまで中身は前のページのまま。
+//   `aria-current` は実際に移るまで今のページのまま。移りが終われば、いつもどおり `usePathname` で下線が決まる。
+//   押したリンクの `pending` は `useLinkStatus`(Link の子の部品の中でだけ使える)で取り、子の `data-pending` を
+//   CSS の `:has()` で見て下線を替える(箱の大きさ・位置・タップの領域・hover・focus は変えない)。
+//
 // 'use client': usePathname / ドロワー開閉 state を持つため。
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
@@ -54,6 +61,9 @@ type NavKey = "gallery" | "about" | "contact";
 
 /** 並びの id(「∨」の aria-controls が指す)。ヘッダーは 1 ページに 1 つ。 */
 const NAV_ID = "portfolio-nav";
+/** 並びのどれかが移り待ちの間、現在地(`aria-current=page`)のうち、移り待ちでないリンクの下線を消す(下線を 2 本にしない)。 */
+const NAV_PENDING_CLEARS_CURRENT =
+  "[&:has([data-pending])_[aria-current=page]:not(:has([data-pending]))]:border-transparent";
 /** 「∨」の読み上げの名前(開閉の状態は aria-expanded が伝えるので、開閉で替えない)。 */
 const NAV_TOGGLE_LABEL = "ページの一覧";
 
@@ -168,6 +178,8 @@ export function PortfolioHeader({
         style={navStyle}
         className={cn(
           "hdr-nav flex gap-nav-gap self-end font-latin text-nav font-normal tracking-latin",
+          // 押したリンクが移り待ちの間は、今の現在地の下線を消す(押したのが今の現在地自身なら消さない)。
+          NAV_PENDING_CLEARS_CURRENT,
           // 本人の並びは、ハンバーガー(の左の「∨」)の左に寄せる(スクロールの前から)。
           owner ? "[--hdr-shift:46px]" : "[--hdr-shift:0px]",
           isOverlap && hidden && !navOpen && "invisible",
@@ -186,10 +198,13 @@ export function PortfolioHeader({
                 "relative border-b border-transparent py-1.5 no-underline",
                 "before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-['']",
                 "hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
+                // 押した直後(移り待ち)は、現在地と同じ下線を先に付ける。
+                "has-[[data-pending]]:border-ink",
                 active && "border-ink",
               )}
             >
               {key}
+              <NavPendingMark />
             </Link>
           );
         })}
@@ -215,6 +230,15 @@ export function PortfolioHeader({
       )}
     </>
   );
+}
+
+/**
+ * 並びのリンクの子に置く、移り待ちの印(見えない・読み上げない・箱を持たない)。
+ * `useLinkStatus` は Link の子孫の部品の中でだけ使える。押したリンクの `pending` が `true` の間だけ `data-pending` を出す。
+ */
+export function NavPendingMark() {
+  const { pending } = useLinkStatus();
+  return pending ? <span hidden aria-hidden="true" data-pending="" /> : null;
 }
 
 /**

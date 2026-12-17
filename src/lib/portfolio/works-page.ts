@@ -224,7 +224,7 @@ export type ReconcileResult = { kind: "ok"; works: Work[] } | { kind: "mismatch"
  *   消された作品として外す。`ts` が答えの最後より古い物は、ページの境で次のページへ移った作品として外さず、答えの後ろに置いた順で残す。
  * - 境が合わない時は `mismatch`: 答えが 0 件で `next` がある・比べる作品の `ts` が読めない・答えの最後と `ts` が同じ・
  *   答えに置いた作品と同じ id が 1 つも無く、答えの最後の `ts` が置いた最初の作品より新しい(先頭に 1 ページ分を超えて足された)。
- *   最後の損: 規則のまま並べると、51 件目より後の新しい作品が抜け、次の読み直しで順が崩れる。
+ *   最後の損: 規則のまま並べると、境より後の新しい作品が抜け、次の読み直しで順が崩れる。
  */
 export function reconcilePage(
   placed: readonly Work[],
@@ -320,4 +320,43 @@ export function parseStoredMeta(json: unknown, slug: string): StoredMeta | null 
 export function parseStoredPage(json: unknown, n: number): Work[] | null {
   if (!Array.isArray(json) || json.length !== n) return null;
   return json.every(isWork) ? (json as Work[]) : null;
+}
+
+/**
+ * タブに置く物の比だけの一覧(鍵 `mg:works:<mgListKey>:r`)。作品の id → [naturalWidth, naturalHeight](整数)。
+ * 作品の中身は入らない。読み戻す時に `ratioFromSize` が同じ式で hw・ar を出す(reload-column-ratio)。
+ */
+export type StoredRatios = Readonly<Record<string, readonly [number, number]>>;
+
+/** `StoredRatios` の 1 辺の整数の範囲(1 以上 65,535 以下)。 */
+const isRatioSide = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 65_535;
+
+/**
+ * タブに置いた比だけの一覧(`unknown`)を照らす。形(`v` が 1・`r` が配列でない object)が外れていれば null(投げない)。
+ * `r` の中の 1 件が外れ(id が空・値が長さ 2 の配列でない・整数でない・範囲の外)なら、その 1 件だけ捨てる。
+ */
+export function parseStoredRatios(json: unknown): StoredRatios | null {
+  if (!isRecord(json) || json.v !== 1) return null;
+  const r = json.r;
+  if (!isRecord(r)) return null;
+  // `__proto__` という id が来ても prototype を書き換えないよう、prototype の無い object に入れる。
+  const out: Record<string, readonly [number, number]> = Object.create(null) as Record<string, readonly [number, number]>;
+  for (const [id, v] of Object.entries(r)) {
+    if (id === "") continue;
+    if (!Array.isArray(v) || v.length !== 2) continue;
+    const [w, h] = v as unknown[];
+    if (!isRatioSide(w) || !isRatioSide(h)) continue;
+    out[id] = [w, h];
+  }
+  return out;
+}
+
+/**
+ * タブに置いた、続きの無い一覧(meta を置かない)の位置(鍵 `mg:works:<mgListKey>:y` = `{"v":1,"y":<scrollY>}`)を照らす。
+ * `v` が 1 で `y` が有限の 0 以上の数(小数も可。scrollY は小数になりうる)なら `y`、ほかは null(投げない)。
+ */
+export function parseStoredY(json: unknown): number | null {
+  if (!isRecord(json) || json.v !== 1) return null;
+  const y = json.y;
+  return typeof y === "number" && Number.isFinite(y) && y >= 0 ? y : null;
 }

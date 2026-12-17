@@ -7,7 +7,11 @@
 // - グリッド: 2 列・元の縦横比・「低い方の列」へ積む。カテゴリのプルダウンは無い。
 //   縦横比はブラウザで取る(カバー画像の onLoad の naturalWidth/Height)。IG API は画像の寸法を返さず、
 //   サーバで画像を読むと IG CDN(固定ホストでない)へのサーバ発信になる(SSRF の不変条件に反する)。
-//   比が分かるまでは正方形の箱。分かったとき箱が伸び縮みし、後ろの作品の列が入れ替わりうる(既知・spec §20.2)。
+//   比が分かるまでは正方形の箱。分かったとき箱が伸び縮みし、後ろの作品の列が入れ替わりうる(既知・spec §20.2。初回の表示だけ)。
+//   再読み込み・戻りでは、読めた比をタブ(sessionStorage の `:r`)に置いて読み戻し、一覧と同じ commit で入れる(`seedRatios`)ので、画像の URL が
+//   変わって画面より上の画像が読まれなくても列は変わらない(reload-column-ratio。hydrate の前の一瞬は、最初の HTML に比が無く正方形)。
+//   位置も同じ: 続きのある一覧は meta の `y`、続きの無い一覧(meta を置かない)は `:y` を、比の入った commit の後に `scrollTo` する(ブラウザーが位置を戻すのは
+//   hydrate の前の正方形の並びで、比が入った後に伸びても誰も直さなかった)。作品の画面を開き直す時は送らない。
 //   比の向き: 列の高さを数えるのは **高さ/幅**(hw)。CSS の aspect-ratio に入れるのは **幅/高さ**(ar)。
 // - DOM は作品の順に**平ら**(タイルは 1 つの親 Gallery の直下の兄弟)。読み上げ・Tab の順は常に作品の順。
 //   2 列の位置は placeColumns(JS)が決め、寸法は globals.css の `.gallery-*`(calc)がぴったり出す。
@@ -23,7 +27,7 @@
 //   一覧は作り直さない(タイル・読んだ画像・縦横比・動画の長さがそのまま残る)。戻る(close・ブラウザの戻る・ヘッダーの
 //   gallery と作家名のリンク)で一覧の押した位置・押したタイルへ戻る。開いている印は履歴の state(mgWork・mgListY)で、
 //   再読み込み・進む・別のページからの戻りでは、印を読んで開き直す(履歴は積み増さない)。作品ごとの URL は持たない。
-// - 続き(works-no-limit): 1 ページ目は 50 件。続きがある間は、一覧の下に続きの欄(`use-more-works.ts`)が出て、下へ送って欄が
+// - 続き(works-no-limit): 1 ページ目は 10 件。続きがある間は、一覧の下に続きの欄(`use-more-works.ts`)が出て、下へ送って欄が
 //   画面の高さ 2 つ分手前に入ると次の 50 件を取って後ろに足す(足しても前のタイルは動かない: `placeColumns` は 0..i-1 だけで決まる)。
 //   再読み込み・戻りでは、タブ(sessionStorage)に置いた作品と位置で元の位置にすぐ出し、取得から 60 秒を過ぎたページだけを裏で取り直して、
 //   位置を保ったまま差し替える(流れ図 `q-reload/flow-4.png`・spec §19.3)。履歴の項目には、一覧を見分ける乱数 `mgListKey` も持つ。
@@ -49,7 +53,7 @@ import {
 import { useVideoDuration } from "@/components/portfolio/use-video-duration";
 import { clearAllWorks } from "@/components/portfolio/works-storage";
 import { REAUTH_NOTICE_PHRASES } from "@/lib/portfolio/account-notice-copy";
-import { formatDuration, normalizeHw, placeColumns } from "@/lib/portfolio/gallery-layout";
+import { formatDuration, placeColumns, ratioFromSize } from "@/lib/portfolio/gallery-layout";
 import type { ColumnLayout } from "@/lib/portfolio/gallery-layout";
 import { stripTrailingHashtags, type Work } from "@/lib/portfolio/instagram-media";
 import { cn } from "@/lib/utils";
@@ -234,6 +238,10 @@ function Grid({ slug, initial }: { slug: string; initial: InitialPage }) {
   // 開いている作品の id(null = 一覧)。作品が works から消えた時は描画の時に引き直し、一覧を出す。
   const [openId, setOpenId] = useState<string | null>(null);
   const [ratios, setRatios] = useState<Record<string, Ratio>>({});
+  // 読めた画像の生の寸法(作品の id → [naturalWidth, naturalHeight])。タブに置く物(`:r`)。種(タブに置いた物)と画像の onLoad の和。
+  // `ratios` は列の並べ方に使う値(hw・ar)で、こちらはタブへ書く整数。dirty = 前に書いてから変わった。
+  const rawRatios = useRef<Map<string, [number, number]>>(new Map());
+  const ratiosDirty = useRef(false);
   // 閉じたときのフォーカス復帰先(作品の id → タイル)。一覧は作り直されないので DOM 要素はそのまま残る。
   const tileRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -286,6 +294,30 @@ function Grid({ slug, initial }: { slug: string; initial: InitialPage }) {
     return {
       getTile: (id) => tileRefs.current.get(id),
       onAssembled,
+      // タブに置いた比を、まだ比の無い作品にだけ入れる(新しい比を古い比で戻さない)。置いてある物と同じなので dirty にしない。
+      // 生の寸法の Map にも入れる(入れないと、書く時に種の分が抜け、2 回目の再読み込みで列の入れ替わりが戻る)。
+      seedRatios: (seed) => {
+        const added: Array<[string, Ratio]> = [];
+        for (const [id, [w, h]] of Object.entries(seed)) {
+          if (rawRatios.current.has(id)) continue;
+          const r = ratioFromSize(w, h);
+          if (r === null) continue;
+          rawRatios.current.set(id, [w, h]);
+          added.push([id, r]);
+        }
+        if (added.length === 0) return;
+        // 展開で足す(`prev[id] = …` だと、id が `__proto__` の時に prototype を書き換える)。
+        setRatios((prev) => ({ ...prev, ...Object.fromEntries(added) }));
+      },
+      takeRatios: () => {
+        if (!ratiosDirty.current) return null;
+        ratiosDirty.current = false;
+        return Object.fromEntries(rawRatios.current);
+      },
+      // bfcache から戻った時: タブの `:r` がほかの文書に消されたかもしれないので、次の書く時機に全部を書き直す(比が 0 件なら書く物が無い)。
+      markRatiosDirty: () => {
+        if (rawRatios.current.size > 0) ratiosDirty.current = true;
+      },
       getY: () => (listEl.current?.hidden === true ? listY.current : window.scrollY),
       capture: () =>
         measure((el, wasHidden) => {
@@ -335,7 +367,7 @@ function Grid({ slug, initial }: { slug: string; initial: InitialPage }) {
     };
   });
 
-  const { works, tailVisible, tail, tailRef, retry, restoreOnMount } = useMoreWorks({
+  const { works, tailVisible, tail, tailRef, retry, restoreOnMount, takeAloneY } = useMoreWorks({
     slug,
     initial,
     openId,
@@ -378,13 +410,19 @@ function Grid({ slug, initial }: { slug: string; initial: InitialPage }) {
         host.onAssembled(restored);
         return;
       }
+      // 続きの無い一覧(置いた一覧が無い)の置いた位置。ブラウザーは hydrate の前(比が入る前の並び)に位置を戻すので、比の入った commit の後に送り直す。
+      // 作品の画面を開き直す時は送らない(今のとおりブラウザーが作品の画面の位置を戻す)。いずれも 1 回で捨てる。
+      const placedY = takeAloneY();
       const mark = readWorkMark();
-      if (mark === null || !initial.works.some((w) => w.id === mark.id)) return;
+      if (mark === null || !initial.works.some((w) => w.id === mark.id)) {
+        if (placedY !== null) setRestoreY(placedY);
+        return;
+      }
       if (mark.listY !== null) listY.current = mark.listY;
       reopened.current = true;
       setOpenId(mark.id);
     },
-    [restoreOnMount, host, initial.works],
+    [restoreOnMount, takeAloneY, host, initial.works],
   );
 
   // タブに置いた物から出した一覧を、置いた位置へ送る(作品の画面を開かない時)。
@@ -495,9 +533,15 @@ function Grid({ slug, initial }: { slug: string; initial: InitialPage }) {
   }, [openWorkId]);
 
   const onRatio = useCallback((id: string, w: number, h: number) => {
-    if (!(w > 0) || !(h > 0)) return; // どちらかが 0 なら不明(正方形のまま)。
-    const hw = normalizeHw(h / w);
-    const ar = w / h;
+    const r = ratioFromSize(w, h);
+    if (r === null) return; // どちらかが 0 なら不明(正方形のまま)。
+    // 種と同じ寸法なら何も変わらない(描き直さず、書き直しの印も付けない)。違えば今の画像の比で上書きして dirty にする。
+    const prevRaw = rawRatios.current.get(id);
+    if (prevRaw === undefined || prevRaw[0] !== w || prevRaw[1] !== h) {
+      rawRatios.current.set(id, [w, h]);
+      ratiosDirty.current = true;
+    }
+    const { hw, ar } = r;
     setRatios((prev) => {
       const cur = prev[id];
       if (cur && cur.hw === hw && cur.ar === ar) return prev;

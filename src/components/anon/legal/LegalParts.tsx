@@ -136,57 +136,16 @@ export function LegalTable({
   );
 }
 
-/**
- * 冒頭の運営者の文(規約 第 1 条・プライバシー 第 1 条)。`OPERATOR.kind` で文を出し分ける。
- * - terms: 段落の中に続ける文(「本サービスは、…が運営します。」など)を返す。
- * - privacy: 段落ごと(named は「住所:」の行を足す)を返す。
- */
-export function OperatorIntro({ doc }: { doc: "terms" | "privacy" }) {
-  if (doc === "terms") {
-    if (OPERATOR.kind === "named") {
-      return <>{`本サービスは、${OPERATOR.name}(以下「運営者」)が運営します。`}</>;
-    }
-    return (
-      <>
-        {"本サービスを運営する者(以下「運営者」)は、本サービス上では「MossGrid 運営者」と表示します。"}
-        {"氏名と住所は掲載していませんが、第 16 条の窓口へお求めいただければ、遅滞なく回答します。"}
-      </>
-    );
-  }
-  if (OPERATOR.kind === "named") {
-    return (
-      <>
-        <P>
-          {[
-            `MossGrid(以下「本サービス」)は、${OPERATOR.name}(以下「運営者」)が運営します。`,
-          ]}
-        </P>
-        <P>{[`住所: ${OPERATOR.addressLine}`]}</P>
-      </>
-    );
-  }
-  return (
-    <P>
-      {[
-        "MossGrid(以下「本サービス」)を運営する者(以下「運営者」)は、本サービス上では「MossGrid 運営者」と表示します。",
-        "氏名と住所は掲載していませんが、第 13 条の窓口へお求めいただければ、遅滞なく回答します。",
-      ]}
-    </P>
-  );
-}
-
 /** 窓口(規約 第 16 条・プライバシー 第 13 条)。`OPERATOR.contact` だけを見る。 */
 export function OperatorContact() {
   const { text, href } = OPERATOR.contact;
   return (
     <P>
-      {href === null
-        ? [text]
-        : [
-            <a key="contact" href={href} className="break-all underline">
-              {text}
-            </a>,
-          ]}
+      {[
+        <a key="contact" href={href} className="break-all underline">
+          {text}
+        </a>,
+      ]}
     </P>
   );
 }

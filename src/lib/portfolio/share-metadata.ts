@@ -5,9 +5,10 @@
  *   (実体は段 B の `share-copy.ts`)。ここは組み立てだけ。
  * - 作家名はヘッダーと同じ規則 `display_name_en || display_name`(`[slug]/layout.tsx` の footerName と同じ)。
  * - `title: { absolute }`: `title.template` は同じ segment の page に効かないので、組み立て済みの題を渡す。
- * - og:url の基点 `metadataBase` は信頼 env `APP_PUBLIC_URL`(Host ヘッダ由来にしない・spec §1・§15)。
- *   root layout ではなくここが返す metadata にだけ入れる(LP・規約を env 検証に巻き込まない)。
- * - 画像は入れない(`twitter:card = summary`)。404 の題は足さない(root の `MossGrid` + Next の自動 noindex)。
+ * - og:url の基点 `metadataBase` は root layout の metadata(信頼 env `APP_PUBLIC_URL`・Host ヘッダ由来にしない・
+ *   spec §1・§15)を継ぐ。ここでは持たない。
+ * - root layout の `openGraph`・`twitter`(画像・site_name・大きいカード)は、ここの `openGraph`・`twitter` が
+ *   丸ごと置き換える。画像は入れない(`twitter:card = summary`)。404 の題は足さない(root の `MossGrid` + Next の自動 noindex)。
  */
 
 import "server-only";
@@ -15,7 +16,6 @@ import "server-only";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { env } from "@/lib/env";
 import { isReservedSlug } from "@/lib/setup/reserved-slugs";
 import { validateSlugFormat } from "@/lib/setup/slug";
 
@@ -54,17 +54,15 @@ export function buildPortfolioMetadata(args: {
     PortfolioHeaderData,
     "display_name" | "display_name_en" | "bio"
   >;
-  baseUrl: string;
   copy: ShareCopy;
 }): Metadata {
-  const { slug, view, profile, baseUrl, copy } = args;
+  const { slug, view, profile, copy } = args;
   const name = profile.display_name_en || profile.display_name || "";
   const title = copy.title(view, name);
   const description =
     bioToDescription(profile.bio) ?? copy.emptyBioDescription(name);
 
   return {
-    metadataBase: new URL(baseUrl),
     title: { absolute: title },
     description,
     openGraph: {
@@ -91,7 +89,6 @@ export async function portfolioMetadata(
     slug,
     view,
     profile,
-    baseUrl: env.APP_PUBLIC_URL,
     copy,
   });
 }

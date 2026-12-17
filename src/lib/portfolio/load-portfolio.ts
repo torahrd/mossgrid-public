@@ -27,6 +27,7 @@ import {
   type FetchMediaResult,
 } from "./fetch-media";
 import { memoizeIgPage, memoizeIgResult } from "./ig-memo";
+import { logIgOp, type IgOpResult } from "./ig-timing";
 import type { PagingResult } from "./instagram-media";
 import { formatNext, parseNext, type PortfolioMedia } from "./works-page";
 
@@ -129,20 +130,42 @@ function toPortfolioMedia(result: FetchMediaResult, fetchedAt: number): Portfoli
  * - token NULL(連携なし/失効後) → `{ kind: 'revoked' }`(§19.4 γ)。
  *
  * 取得結果はサーバのメモリに最長 60 秒(失敗は 10 秒)持って使い回す(`ig-memo.ts`)。
+ * 1 回の閲覧の処理ごとに、待ちの内訳の行(`[ig-timing] op=media …`・`ig-timing.ts`)を 1 行書く。
  * slug → profile の解決と token の読みは毎回メモの外で行う: 行が無ければ null・token が無ければ `revoked` を返し、
  * メモは読まない(退会・連携の解除の後に、前の一覧が出ない)。
  * ok には、続きの印(`next`)・`broken`・取得の時刻(`fetchedAt`)・経過(`ageMs`)を足して返す(works-no-limit §1.3・§1.8 の 1)。
  */
 export async function loadPortfolioMedia(slug: string): Promise<PortfolioMedia | null> {
+  const startedAt = performance.now();
   const resolved = await resolveProfileToken(slug);
-  if (resolved === null) return null;
-  if (resolved.kind === "revoked") return { kind: "revoked" };
+  const resolveMs = performance.now() - startedAt;
+  // 待ちの内訳の行(`ig-timing.ts`)。slug・id・token は渡さない(固定の語と数だけ)。
+  if (resolved === null) {
+    logIgOp({ op: "media", resolveMs, totalMs: resolveMs, memo: "none", result: "not_found" });
+    return null;
+  }
+  if (resolved.kind === "revoked") {
+    logIgOp({ op: "media", resolveMs, totalMs: resolveMs, memo: "none", result: "revoked" });
+    return { kind: "revoked" };
+  }
 
+  // この呼び出しが IG を取ったか(`fill` が動いたか)。動かなければ、持っていた値か、取得中の物に相乗り。
+  let filled = false;
   const memo = await memoizeIgResult<FetchMediaResult>({
     kind: "media",
     profileId: resolved.profileId,
     isOk: (r) => r.kind === "ok",
-    fill: () => fetchInstagramMedia(resolved.igUserId, resolved.token),
+    fill: () => {
+      filled = true;
+      return fetchInstagramMedia(resolved.igUserId, resolved.token);
+    },
+  });
+  logIgOp({
+    op: "media",
+    resolveMs,
+    totalMs: performance.now() - startedAt,
+    memo: filled ? "fresh" : "reused",
+    result: memo.value.kind,
   });
   return toPortfolioMedia(memo.value, memo.fetchedAt);
 }
@@ -165,23 +188,42 @@ export async function loadPortfolioMediaPage(
   const parsed = parseNext(next);
   if (parsed === null) return { kind: "upstream_error" };
 
+  const startedAt = performance.now();
   const resolved = await resolveProfileToken(slug);
-  if (resolved === null) return null;
-  if (resolved.kind === "revoked") return { kind: "revoked" };
+  const resolveMs = performance.now() - startedAt;
+  if (resolved === null) {
+    logIgOp({ op: "media_page", resolveMs, totalMs: resolveMs, memo: "none", result: "not_found" });
+    return null;
+  }
+  if (resolved.kind === "revoked") {
+    logIgOp({ op: "media_page", resolveMs, totalMs: resolveMs, memo: "none", result: "revoked" });
+    return { kind: "revoked" };
+  }
 
+  let filled = false;
   const memo = await memoizeIgPage<FetchMediaPageResult>({
     profileId: resolved.profileId,
     limited: parsed.limited,
     cursor: parsed.cursor,
     isOk: (r) => r.kind === "ok",
     sizeOf: (r) => (r.kind === "ok" ? JSON.stringify(r.works).length : 0),
-    fill: () =>
-      fetchInstagramMediaPage(resolved.igUserId, resolved.token, {
+    fill: () => {
+      filled = true;
+      return fetchInstagramMediaPage(resolved.igUserId, resolved.token, {
         cursor: parsed.cursor,
         limited: parsed.limited,
-      }),
+      });
+    },
   });
   const result = memo.value;
+  const opResult: IgOpResult = result.kind;
+  logIgOp({
+    op: "media_page",
+    resolveMs,
+    totalMs: performance.now() - startedAt,
+    memo: filled ? "fresh" : "reused",
+    result: opResult,
+  });
   if (result.kind === "ok") {
     return {
       kind: "ok",

@@ -45,6 +45,16 @@ export function normalizeHw(hw: number | null | undefined): number {
 }
 
 /**
+ * 画像の幅と高さ(naturalWidth・naturalHeight)から、列を決める比 `hw`(高さ/幅)と CSS の `aspect-ratio` の `ar`(幅/高さ)を出す。
+ * どちらかが 0 以下・非有限なら null(比が分からない = 呼び出し側は 1 のまま)。
+ * 画像の onLoad の時と、タブに置いた整数を読み戻す時が同じ式を使う(同じ (w, h) なら浮動小数が一致し、描き直しが起きない)。
+ */
+export function ratioFromSize(w: number, h: number): { hw: number; ar: number } | null {
+  if (!Number.isFinite(w) || !Number.isFinite(h) || !(w > 0) || !(h > 0)) return null;
+  return { hw: normalizeHw(h / w), ar: w / h };
+}
+
+/**
  * 作品の順に「低い方の列」へ置く(同じ高さなら左)。
  * i 番目の置き場は 0..i-1 だけで決まる。
  * 列の高さ = Σhw + 置いた枚数 × GAP_RATIO。
