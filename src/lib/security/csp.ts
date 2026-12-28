@@ -10,6 +10,7 @@
  *   React の SSR の style 属性が止まる)。
  * - media-src は img-src と同じ IG CDN(動画の再生)。'self' は default-src の既存範囲を保つため。
  * - connect-src に Supabase は足さない(ブラウザから Supabase へ繋がる経路が無い)。
+ * - frame-src の 'self' は、作家画面が左に出す自分のページ(プレビュー)のため。
  * - report-to / report-uri / upgrade-insecure-requests は置かない。
  * - dev だけ 'unsafe-eval'(React のデバッグ)と ws: wss:(HMR)。
  */
@@ -19,13 +20,18 @@ export function createNonce(): string {
   return Buffer.from(crypto.randomUUID()).toString("base64");
 }
 
-/** CSP の値(ディレクティブは `; ` 区切りの 1 行)。 */
+/**
+ * CSP の値(ディレクティブは `; ` 区切りの 1 行)。
+ * `frameable` = 同じサイトの枠に出してよい応答か(作家画面のプレビューだけ。proxy が決める)。
+ */
 export function buildContentSecurityPolicy({
   nonce,
   isDev,
+  frameable = false,
 }: {
   nonce: string;
   isDev: boolean;
+  frameable?: boolean;
 }): string {
   const scriptSrc = `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`;
   const connectSrc = `connect-src 'self'${isDev ? " ws: wss:" : ""}`;
@@ -37,10 +43,10 @@ export function buildContentSecurityPolicy({
     "media-src 'self' https://*.cdninstagram.com https://*.fbcdn.net",
     "font-src 'self'",
     connectSrc,
-    "frame-src https://challenges.cloudflare.com",
+    "frame-src 'self' https://challenges.cloudflare.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' https://www.instagram.com",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${frameable ? "'self'" : "'none'"}`,
   ].join("; ");
 }

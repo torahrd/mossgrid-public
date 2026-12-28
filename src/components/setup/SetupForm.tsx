@@ -32,6 +32,7 @@ import {
   verifySetupContactEmailOTP,
 } from "@/lib/server-actions/setup";
 import {
+  NAME_FIELD_LABEL,
   SETUP_URL_FIELD_LABEL,
   SETUP_URL_SUB,
   slugStatusText,
@@ -275,7 +276,7 @@ export function SetupForm({ initialSlug, host }: SetupFormProps) {
       </div>
 
       <div>
-        <Field label="表示名" value={displayName} onChange={setDisplayName} />
+        <Field label={NAME_FIELD_LABEL} value={displayName} onChange={setDisplayName} />
         {fieldErrors.displayName && (
           <FieldError>{fieldErrors.displayName}</FieldError>
         )}
@@ -307,9 +308,7 @@ export function SetupForm({ initialSlug, host }: SetupFormProps) {
         </div>
         <Btn
           label={submitting ? "保存中…" : "メールを登録"}
-          variant="ghost"
-          sm
-          arrow={false}
+          size="sm"
           onClick={onRegisterEmail}
         />
       </div>
@@ -323,7 +322,6 @@ export function SetupForm({ initialSlug, host }: SetupFormProps) {
         )}
         <Btn
           label={submitting ? "設定を保存しています…" : "設定を完了する"}
-          variant="hairline"
           full
           onClick={onComplete}
         />
@@ -381,9 +379,7 @@ export function SetupForm({ initialSlug, host }: SetupFormProps) {
               )}
               <Btn
                 label={requesting ? "送信しています…" : "確認コードを送信"}
-                variant="solid"
                 full
-                arrow={false}
                 onClick={onSendCode}
               />
               <div
@@ -409,9 +405,7 @@ export function SetupForm({ initialSlug, host }: SetupFormProps) {
               />
               <Btn
                 label={verifying ? "確認しています…" : "確認する"}
-                variant="solid"
                 full
-                arrow={false}
                 onClick={onVerify}
               />
               <div className="text-center">

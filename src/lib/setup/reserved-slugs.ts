@@ -1,6 +1,6 @@
 /**
  * 公開 slug と衝突する静的ルート名・メタデータファイル名。
- * 新しい名前は必ずここへ追加する。robots.txt、sitemap.xml、opengraph-image も先に予約する。
+ * 作家の URL に使える字だけの名前は必ずここへ追加する。robots.txt、sitemap.xml、opengraph-image も先に予約する。
  * DB の写しは supabase/migrations/20260922000000_is_slug_available_reserved_words.sql。
  * 語を追加するときは新規 additive migration も作り、reserved-slugs.test.ts で集合一致を確かめる。
  */

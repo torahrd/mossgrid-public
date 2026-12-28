@@ -17,10 +17,14 @@
  * 包括 CSP:request ごとに nonce を作り、CSP を request ヘッダ
  * (Next が描画中に nonce を読む)と全応答(redirect を含む)に付ける。値は
  * `src/lib/security/csp.ts`。`next.config.ts` には CSP を置かない。matcher が外す path
- * (`_next/static/` 配下・`favicon.ico`・`sitemap.xml`・`robots.txt`)は完全一致で、
- * HTML の文書にならないので CSP を付けない。`/_next/image` は画像最適化を切ってあり Next の 404 の
+ * (`_next/static/` 配下・`favicon.ico`・`robots.txt`)は完全一致で、
+ * HTML の文書にならないので CSP を付けない。`sitemap.xml` は置いておらず 404 の HTML になるので、除外しない。`/_next/image` は画像最適化を切ってあり Next の 404 の
  * HTML になるので、除外せず CSP を付ける。除外を前方一致にすると `robots.txt1` のような
  * 登録できる slug の公開ページが proxy を外れ CSP が付かない。
+ *
+ * 枠の許可(spec §12):`?preview=1` の付いた作家の 3 ページだけ、同じサイトの枠に出せる(作家画面の左のプレビュー)。
+ * その時だけ `x-mg-preview: 1` を上流の request に付け、`X-Frame-Options: SAMEORIGIN` と `frame-ancestors 'self'` にする。
+ * ほかの全部は `DENY` と `'none'`。外から来た `x-mg-preview` は必ず消す。
  *
  * 認可は proxy 単独に依存しない(proxy.md L213-215):Server Function は対象 path への POST
  * として実行され、matcher 除外や route 移動で proxy カバレッジが静かに外れ得る。各 Server
@@ -33,6 +37,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { decideRedirect } from "@/lib/auth/auth-flow";
 import type { Database } from "@/lib/database.types";
 import { publicEnv } from "@/lib/env-public";
+import { previewPath } from "@/lib/portfolio/pages";
 import { buildContentSecurityPolicy, createNonce } from "@/lib/security/csp";
 import { SESSION_COOKIE_OPTIONS } from "@/lib/supabase/cookie-options";
 
@@ -40,14 +45,20 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // --- 包括 CSP:nonce とポリシーを request ごとに作る ----------------
   // 組み立ては外部に依存せず投げない。client が送った同名ヘッダはここで上書きされる。
   const nonce = createNonce();
+  const preview =
+    request.nextUrl.searchParams.get("preview") === "1" && previewPath(request.nextUrl.pathname);
   const csp = buildContentSecurityPolicy({
     nonce,
     isDev: process.env.NODE_ENV === "development",
+    frameable: preview,
   });
+  request.headers.delete("x-mg-preview");
+  if (preview) request.headers.set("x-mg-preview", "1");
   request.headers.set("x-nonce", nonce);
   request.headers.set("content-security-policy", csp);
-  const withCsp = (response: NextResponse): NextResponse => {
+  const withSecurityHeaders = (response: NextResponse): NextResponse => {
     response.headers.set("Content-Security-Policy", csp);
+    response.headers.set("X-Frame-Options", preview ? "SAMEORIGIN" : "DENY");
     return response;
   };
 
@@ -120,10 +131,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     for (const [key, value] of Object.entries(cacheHeaders)) {
       redirectResponse.headers.set(key, value);
     }
-    return withCsp(redirectResponse);
+    return withSecurityHeaders(redirectResponse);
   }
 
-  return withCsp(supabaseResponse);
+  return withSecurityHeaders(supabaseResponse);
 }
 
 /**
@@ -136,6 +147,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
  */
 export const config = {
   matcher: [
-    "/((?!_next/static/|favicon\\.ico$|sitemap\\.xml$|robots\\.txt$).*)",
+    "/((?!_next/static/|favicon\\.ico$|robots\\.txt$).*)",
   ],
 };

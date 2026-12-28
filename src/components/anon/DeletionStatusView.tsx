@@ -6,7 +6,7 @@
 //   再登録リンクは deleted のみ /signup への実 next/link(pending/unknown はリンクなし)。
 //
 // state/handler は hover を持つ QuietLink のみ(client 小コンポーネントに切り出し)。本体は
-// Server Component。AnonNav は方向B では撤去(ヘッダーなし)。
+// Server Component。方向B に上の帯は無い(AnonShell を使わない)。
 //
 // status → markKind 対応:pending→processing / unknown→notfound(設計 StatusMark の kind 名)。
 

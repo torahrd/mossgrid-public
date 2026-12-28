@@ -1,6 +1,6 @@
 // 連絡先のアドレスにメールを送れなくなったときの文言(作家の画面だけ)。
-// 帯(OwnerDeliveryNotice)・Contact 設定の連絡先メールの行(ContactModal)・確認コードの前の照合(owner.ts)・
-// 確認コードの段の「届かない時」の文(ContactModal・SetupForm)・E2E・
+// 知らせ(OwnerNotices)・contact のタブの連絡先メールの行(ContactPanel)・確認コードの前の照合(owner.ts)・
+// 確認コードの段の「届かない時」の文(ContactPanel・SetupForm)・E2E・
 // Vitest が同じ定数を読む。文言を替えるときは、ここだけを直す。
 //
 // 折り返し:
@@ -17,17 +17,26 @@ import { phrased, plain, type Phrased } from "./phrased";
 
 export type { Phrased };
 
-/** 自分のページの上の帯。 */
-export const DELIVERY_BLOCKED_NOTICE_PHRASES = phrased(
-  "連絡先メールのアドレスに|メールを送れなくなったため、|お問い合わせの|受付を止めています。\n" +
-    "メニューの「Contact 設定」で|別のアドレスに変更すると、|受付を再開します。",
-);
-export const DELIVERY_BLOCKED_NOTICE_TEXT = plain(DELIVERY_BLOCKED_NOTICE_PHRASES);
+/**
+ * 本人だけの知らせの置き場。panel = 右の枠と、スマホの「編集」の側。preview = スマホの「プレビュー」の側
+ * (プレビューの中にも同じ名前のタブがあるので、どちらのタブかを字で分ける)。
+ */
+export type NoticePlace = "panel" | "preview";
 
-/** Contact 設定の連絡先メールの行の状態(「登録済み」の代わり)。 */
+/** 連絡先メールに送れなくなった時の知らせ。 */
+export function deliveryBlockedNoticePhrases(place: NoticePlace): Phrased {
+  return phrased(
+    "連絡先メールのアドレスに|メールを送れなくなったため、|お問い合わせの|受付を止めています。\n" +
+      `${place === "preview" ? "「編集」の|" : ""}「contact」のタブで|別のアドレスに変更すると、|受付を再開します。`,
+  );
+}
+export const deliveryBlockedNoticeText = (place: NoticePlace): string =>
+  plain(deliveryBlockedNoticePhrases(place));
+
+/** contact のタブの連絡先メールの行の状態(「登録済み」の代わり)。 */
 export const DELIVERY_BLOCKED_STATUS = "送れません";
 
-/** Contact 設定の連絡先メールの行の補足。 */
+/** contact のタブの連絡先メールの行の補足。 */
 export const DELIVERY_BLOCKED_NOTE_PHRASES = phrased(
   "このアドレスに|メールを送れなくなったため、|お問い合わせの|受付を止めています。\n" +
     "「変更」から|別のアドレスを登録すると、|受付を再開します。",

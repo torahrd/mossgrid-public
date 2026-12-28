@@ -2,8 +2,7 @@
  * 連絡先メールのサーバ側マスク化(B9)。
  *
  * 本人の自データであっても最小開示の精神を保ち、UI には全文を渡さない(SEC-2 整合)。
- * `load-owner-settings` が本人の `contact_email` を本関数でマスクし、Contact 設定モーダルの
- * RegisteredRow は **マスク済み文字列のみ**を受け取る(全文・OTP・token は戻り値/log に載せない)。
+ * `load-owner-settings` が本人の `contact_email` を本関数でマスクし、作家画面の contact の枠は **マスク済み文字列のみ**を受け取る(全文・OTP・token は戻り値/log に載せない)。
  *
  * 仕様: `先頭1文字 + "****@" + ドメイン`(例 `ritsu@example.com` → `r****@example.com`)。
  * 防御(ローカル部やドメインが欠ける異常値でも壊さない):

@@ -19,7 +19,7 @@ interface OtpInputProps {
    * メッセージ行を live region(`role="alert"`)にするか。
    *
    * この行が**そのモーダル内で唯一のエラー面**のときだけ true を渡す
-   * (DeleteModal の otp / reg-otp、SetupForm の step1)。ContactModal は同じ文言を
+   * (DeleteModal の otp / reg-otp、SetupForm の step1)。ContactPanel は同じ文言を
    * ErrorBanner と併記する既存意匠なので**渡さない** —— 両方を live にすると二重に読み上げる。
    */
   announce?: boolean;
@@ -35,6 +35,7 @@ export function OtpInput({
   return (
     <div className="flex flex-col gap-3">
       <input
+        aria-label="確認コード"
         inputMode="numeric"
         autoComplete="one-time-code"
         maxLength={6}

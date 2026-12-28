@@ -24,7 +24,7 @@ import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { Btn, Caption, Heading } from "@/components/hf";
+import { Btn, Caption, Field, Heading } from "@/components/hf";
 import { publicEnv } from "@/lib/env-public";
 import { submitContactForm } from "@/lib/server-actions/contact";
 import { cn } from "@/lib/utils";
@@ -205,7 +205,7 @@ export function ContactView({ slug, nonce }: { slug: string; nonce?: string }) {
           {result === "success" ? null : (
             <>
               <div className="flex flex-col gap-5 md:flex-row md:gap-4">
-                <ContactField
+                <Field
                   label="氏名"
                   value={name}
                   onChange={setName}
@@ -213,17 +213,17 @@ export function ContactView({ slug, nonce }: { slug: string; nonce?: string }) {
                   error={fieldErrors.name}
                   disabled={submitting}
                 />
-                <ContactField
+                <Field
                   label="メールアドレス"
                   value={email}
                   onChange={setEmail}
                   placeholder="you@example.com"
-                  mono
+                  mono="spaced"
                   error={fieldErrors.email}
                   disabled={submitting}
                 />
               </div>
-              <ContactField
+              <Field
                 label="件名"
                 value={subject}
                 onChange={setSubject}
@@ -231,7 +231,7 @@ export function ContactView({ slug, nonce }: { slug: string; nonce?: string }) {
                 error={fieldErrors.subject}
                 disabled={submitting}
               />
-              <ContactField
+              <Field
                 label="本文"
                 value={body}
                 onChange={setBody}
@@ -248,7 +248,6 @@ export function ContactView({ slug, nonce }: { slug: string; nonce?: string }) {
                 <div className="w-full md:w-[220px]">
                   <Btn
                     label={submitting ? "送信中…" : "送信"}
-                    variant="hairline"
                     full
                     onClick={submitting ? undefined : handleSubmit}
                   />
@@ -284,9 +283,11 @@ function Shell({ lead, children }: { lead: string; children: ReactNode }) {
   );
 }
 
+/** 送った結果。後から現れるので、読み上げに伝わる role を付ける(成功 = status・失敗 = alert)。 */
 function Banner({ tone, children }: { tone: "ok" | "bad"; children: ReactNode }) {
   return (
     <div
+      role={tone === "ok" ? "status" : "alert"}
       className={cn(
         "flex items-center gap-2.5 border px-4 py-4 font-ui text-small text-ink",
         tone === "ok"
@@ -295,72 +296,6 @@ function Banner({ tone, children }: { tone: "ok" | "bad"; children: ReactNode })
       )}
     >
       {children}
-    </div>
-  );
-}
-
-/** Contact の入力フィールド(hf Field のラベル + 枠意匠を controlled input 化)。 */
-function ContactField({
-  label,
-  value,
-  onChange,
-  placeholder,
-  mono,
-  area,
-  error,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  mono?: boolean;
-  area?: boolean;
-  error?: string;
-  disabled?: boolean;
-}) {
-  const control = cn(
-    "w-full border-none bg-transparent p-0 text-body text-ink outline-none",
-    "placeholder:text-ink-faint disabled:cursor-not-allowed",
-    mono ? "font-latin tracking-latin" : "font-ui",
-  );
-  return (
-    <div className="w-full">
-      <div className="mb-1.5 font-latin text-body font-normal tracking-latin text-ink">
-        {label}
-      </div>
-      <div
-        className={cn(
-          "flex border-b focus-within:border-ink",
-          area ? "min-h-[120px] items-start py-2.5" : "min-h-12 items-center",
-          error ? "border-error" : "border-line",
-          disabled ? "bg-surface" : "bg-transparent",
-        )}
-      >
-        {area ? (
-          <textarea
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-            rows={5}
-            disabled={disabled}
-            className={cn(control, "resize-y leading-[2.1]")}
-          />
-        ) : (
-          <input
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-            disabled={disabled}
-            className={control}
-          />
-        )}
-      </div>
-      {error && (
-        <div className="mt-2 font-ui text-small text-error-deep">
-          {error}
-        </div>
-      )}
     </div>
   );
 }

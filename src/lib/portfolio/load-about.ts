@@ -4,7 +4,7 @@
  * アクセスパス(§2 / §3 / §11、B7):
  * - **テキスト(公開列)= anon 経路 `createClient()`**:
  *   - `profiles_public`(bio / display_name / display_name_en / headline / url_slug)
- *   - `profile_biography_public`(year / category / content、**year desc nulls last** 順)
+ *   - `profile_biography_public`(year / content、**year desc nulls last** 順)
  *   - `profile_links_public`(label / url、**display_order asc** 順)
  * - **アバター(IG プロフィール画像)= Service Role + token(§11 P-1 を About へ拡張)**:
  *   `createAdminClient()` で `private.profiles` から id / instagram_user_id 解決 →
@@ -22,71 +22,60 @@ import { fetchInstagramProfilePicture } from "./fetch-profile-picture";
 import { memoizeIgResult } from "./ig-memo";
 import { logIgOp } from "./ig-timing";
 
-/** About 画面が要する整形済みデータ(slug 行なしは null)。 */
-export interface AboutData {
+/** About の字だけ(アバターを除く)。作家画面の編集の枠の初期値にも使う。 */
+export interface AboutTexts {
   /** ステートメント本文(`profiles.bio`、空行区切りの単一 text)。null 可。 */
   statement: string | null;
   /** 経歴(year desc nulls last)。 */
-  biography: { year: number | null; category: string | null; content: string }[];
+  biography: { year: number | null; content: string }[];
   /** 外部リンク(display_order asc)。 */
   links: { label: string; url: string }[];
-  /** 識別情報(作家名/英字/肩書。編集対象外)。 */
+  /** 識別情報(名前/英字/肩書。肩書は編集対象外)。 */
   identity: {
     displayName: string;
     displayNameEn: string | null;
     headline: string | null;
   };
+}
+
+/** About 画面が要する整形済みデータ(slug 行なしは null)。 */
+export interface AboutData extends AboutTexts {
   /** IG プロフィール画像 URL。取得不能(失効/障害/未連携)時は null(空円表示)。 */
   avatarUrl: string | null;
 }
 
 /**
- * slug から About 画面の全データを取得する。
+ * slug から About の字を、公開 VIEW 3 本を同時に読んで取る(Instagram は呼ばない)。
  *
- * テキストは anon 公開 VIEW、アバターは Service Role + token で取得する(上記アクセスパス)。
- * 2 つの道筋と公開 VIEW 3 本は同時に始める。slug 行が無ければ null(呼び出し側で notFound())。
- *
- * @param slug - URL slug。
- * @returns 整形済み {@link AboutData}、存在しない slug は null。
+ * @returns 整形済み {@link AboutTexts}、存在しない slug は null。
  */
-export async function loadAboutData(slug: string): Promise<AboutData | null> {
-  // 2 つの道筋を同時に始める(待ちの往復を重ねない。2026-12-07 response-speed-2)。
-  // - テキスト: `createClient()`(合言葉の読み 1 往復)→ 公開 VIEW 3 本(互いに依らないので同時)。
-  // - アバター: Service Role(合言葉に依らない)で admin の行 → token → 使い回し。
-  // 全部が揃った後で、profile 行が無ければ null(アバターが取れていても返さない)。
-  const [texts, avatarUrl] = await Promise.all([
-    (async () => {
-      const supabase = await createClient();
-      return Promise.all([
-        // 公開プロフィール(テキスト)。行が無ければ存在しない slug。
-        supabase
-          .from("profiles_public")
-          .select("bio, display_name, display_name_en, headline")
-          .eq("url_slug", slug)
-          .maybeSingle(),
-        // 経歴(year desc nulls last)。VIEW は url_slug で join 済。
-        supabase
-          .from("profile_biography_public")
-          .select("year, category, content")
-          .eq("url_slug", slug)
-          .order("year", { ascending: false, nullsFirst: false }),
-        // リンク(display_order asc)。
-        supabase
-          .from("profile_links_public")
-          .select("label, url")
-          .eq("url_slug", slug)
-          .order("display_order", { ascending: true }),
-      ]);
-    })(),
-    loadAvatarUrl(slug),
+export async function loadAboutTexts(slug: string): Promise<AboutTexts | null> {
+  const supabase = await createClient();
+  const [{ data: profile }, { data: bioRows }, { data: linkRows }] = await Promise.all([
+    // 公開プロフィール(テキスト)。行が無ければ存在しない slug。
+    supabase
+      .from("profiles_public")
+      .select("bio, display_name, display_name_en, headline")
+      .eq("url_slug", slug)
+      .maybeSingle(),
+    // 経歴(year desc nulls last)。VIEW は url_slug で join 済。
+    supabase
+      .from("profile_biography_public")
+      .select("year, content")
+      .eq("url_slug", slug)
+      .order("year", { ascending: false, nullsFirst: false }),
+    // リンク(display_order asc)。
+    supabase
+      .from("profile_links_public")
+      .select("label, url")
+      .eq("url_slug", slug)
+      .order("display_order", { ascending: true }),
   ]);
-  const [{ data: profile }, { data: bioRows }, { data: linkRows }] = texts;
 
   if (profile === null) return null;
 
   const biography = (bioRows ?? []).map((r) => ({
     year: r.year,
-    category: r.category,
     // VIEW では content が nullable 型だが schema は not null。防御的に空文字へ。
     content: r.content ?? "",
   }));
@@ -105,8 +94,23 @@ export async function loadAboutData(slug: string): Promise<AboutData | null> {
       displayNameEn: profile.display_name_en,
       headline: profile.headline,
     },
-    avatarUrl,
   };
+}
+
+/**
+ * slug から About 画面の全データを取得する。
+ *
+ * 2 つの道筋を同時に始める(待ちの往復を重ねない。2026-12-07 response-speed-2)。
+ * - テキスト: `createClient()`(合言葉の読み 1 往復)→ 公開 VIEW 3 本(互いに依らないので同時)。
+ * - アバター: Service Role(合言葉に依らない)で admin の行 → token → 使い回し。
+ * 全部が揃った後で、profile 行が無ければ null(アバターが取れていても返さない。呼び出し側で notFound())。
+ *
+ * @param slug - URL slug。
+ * @returns 整形済み {@link AboutData}、存在しない slug は null。
+ */
+export async function loadAboutData(slug: string): Promise<AboutData | null> {
+  const [texts, avatarUrl] = await Promise.all([loadAboutTexts(slug), loadAvatarUrl(slug)]);
+  return texts === null ? null : { ...texts, avatarUrl };
 }
 
 /**

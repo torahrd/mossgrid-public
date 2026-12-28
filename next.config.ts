@@ -13,7 +13,7 @@ import type { NextConfig } from "next";
  *     これとは別に `Cross-Origin-Opener-Policy: same-origin` を足す(spec §12 の 4 ヘッダ定義の外。
  *     XS-Leaks / tabnabbing 対策。OAuth は popup でなく全画面遷移、Turnstile は iframe なので衝突しない)。
  *   - 常時3点(env 不問): `X-Content-Type-Options: nosniff` /
- *     `X-Frame-Options: DENY`(被 iframe 埋め込み拒否)/
+ *     `X-Frame-Options: DENY`(被 iframe 埋め込み拒否。`?preview=1` の時だけここでは出さず、`src/proxy.ts` の 1 本に任せる)/
  *     `Permissions-Policy`(camera/microphone/geolocation を空 allowlist で全無効)。
  *   - 4つ目の `Strict-Transport-Security`(HSTS)は**本番のみ**(`NODE_ENV==="production"`)付与。
  *     preload は不可逆ゆえ付けない。dev では出さない。
@@ -45,11 +45,6 @@ const nextConfig: NextConfig = {
             value: "nosniff",
           },
           {
-            // 被 iframe 埋め込みを全面拒否(clickjacking 防御)。
-            key: "X-Frame-Options",
-            value: "DENY",
-          },
-          {
             // 強力機能は未使用ゆえ全無効(空 allowlist `feature=()` 構文)。
             key: "Permissions-Policy",
             value:
@@ -70,6 +65,13 @@ const nextConfig: NextConfig = {
               ]
             : []),
         ],
+      },
+      {
+        // 被 iframe 埋め込みの拒否(clickjacking 防御)。`?preview=1` の応答は、出してよい path かを見る proxy だけが出す
+        // (2 つの層が違う値を出すと、どちらが勝つかが配備の先で変わる)。
+        source: "/:path*",
+        missing: [{ type: "query", key: "preview", value: "1" }],
+        headers: [{ key: "X-Frame-Options", value: "DENY" }],
       },
     ];
   },

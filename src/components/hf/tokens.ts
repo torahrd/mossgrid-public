@@ -14,16 +14,3 @@ export const ARTIST = {
 
 /** サービス名（spec §1 / §20.3）。 */
 export const SERVICE = "MossGrid";
-
-/** <Img/> のプレースホルダ地の段数。実体の色は globals.css の --color-tone-N。 */
-export const TONE_STEPS = 8;
-
-/**
- * `no` / `label` から決定的に tone を 1 つ選ぶ。
- * 返すのは CSS 変数の参照だけで、色値そのものは持たない。
- */
-export function pickTone(no?: string, label?: string): string {
-  const seed = parseInt(no ?? "", 10) || (label ? label.length : 0);
-  const idx = (((seed % TONE_STEPS) + TONE_STEPS) % TONE_STEPS) + 1;
-  return `var(--color-tone-${idx})`;
-}

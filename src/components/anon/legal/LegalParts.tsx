@@ -1,4 +1,4 @@
-// anon/legal/LegalParts.tsx — /terms・/privacy の本文を組む部品(Server Component のみ)。
+// anon/legal/LegalParts.tsx — /terms・/privacy・/commercial-transactions の本文を組む部品(Server Component のみ)。
 // 色と字の大きさは globals.css のトークンだけを使う。state / handler なし → 'use client' なし。
 // 本文は LegalShell の children(font-ui text-body leading-[2.1] tracking-jp text-ink)に入るので、
 // ここでは字の大きさ・行間は足さず、要素ごとの上下の余白と、表・リストの形だけを決める。
@@ -136,16 +136,38 @@ export function LegalTable({
   );
 }
 
-/** 窓口(規約 第 16 条・プライバシー 第 13 条)。`OPERATOR.contact` だけを見る。 */
-export function OperatorContact() {
+/** 項目名と中身の行(見出し行の無い表)。狭い画面では、項目名の下に中身を置く。 */
+export function LegalRows({
+  rows,
+}: {
+  rows: ReadonlyArray<{ label: string; value: ReactNode }>;
+}) {
+  return (
+    <dl className="border-b border-line leading-[1.8]">
+      {rows.map(({ label, value }) => (
+        <div
+          key={label}
+          className="border-t border-line px-2 py-3 md:grid md:grid-cols-[12.5em_1fr] md:gap-x-4"
+        >
+          <dt className="font-medium">{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** 窓口へのリンク。`OPERATOR.contact` だけを見る。 */
+export function OperatorContactLink() {
   const { text, href } = OPERATOR.contact;
   return (
-    <P>
-      {[
-        <a key="contact" href={href} className="break-all underline">
-          {text}
-        </a>,
-      ]}
-    </P>
+    <a href={href} className="break-all underline">
+      {text}
+    </a>
   );
+}
+
+/** 窓口(規約 第 16 条・プライバシー 第 13 条)。 */
+export function OperatorContact() {
+  return <P>{[<OperatorContactLink key="contact" />]}</P>;
 }

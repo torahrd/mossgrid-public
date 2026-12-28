@@ -10,7 +10,7 @@ import "./globals.css";
 // 書体は 2 本（Quiet Signal の 4 本から置き換え）:
 //   欧文（名前・ナビ・ラベル）= Inter       （--font-latin / --font-ui の先頭）
 //   和文・本文                 = Noto Sans JP （--font-ui）
-// 太さは mock の割り当て: body 300、欧文ラベル 400、LP の大見出し 100。
+// 太さは mock の割り当て: body 300、欧文ラベル 400。匿名の画面の見出しは PT Sans の太字(anon/fonts.ts)。
 //
 // Inter は可変フォント。CJK の Noto Sans JP は unicode-range でオンデマンド配信
 // されるため subsets 不要で、巨大なので preload:false。

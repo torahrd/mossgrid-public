@@ -50,7 +50,7 @@ import {
 } from "@/lib/setup/slug";
 import { env } from "@/lib/env";
 import { publicHostOf } from "@/lib/portfolio/public-host";
-import { slugErrorMessages } from "@/lib/setup/slug-copy";
+import { NAME_REQUIRED_MESSAGE, slugErrorMessages } from "@/lib/setup/slug-copy";
 import { createClient } from "@/lib/supabase/server";
 import { isReservedSlug } from "@/lib/setup/reserved-slugs";
 
@@ -97,7 +97,7 @@ export async function submitSetup(input: {
       fieldErrors.urlSlug = slugErrorMessages(publicHostOf(env.APP_PUBLIC_URL))[slugCheck.reason];
     }
     if (!nameCheck.ok) {
-      fieldErrors.displayName = "表示名を入力してください。";
+      fieldErrors.displayName = NAME_REQUIRED_MESSAGE;
     }
     return err("validation_failed", { fieldErrors });
   }

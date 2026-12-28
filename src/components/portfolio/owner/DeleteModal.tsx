@@ -8,6 +8,7 @@
 //    (/auth/account-deletion/start。Route Handler の 303)→ IG の認可画面へ(パスワードを再入力させる)。
 //    認可 URL を Server Action の応答(= ページの JS)に渡さない。
 //  - IG から戻ると /auth/callback が本人確認を検証して削除し、LP へトースト付きで戻す。
+//  - 押した時に、離れる前の窓(`guard`)を通す(保存していない変更がある時だけ聞く)。
 //  - 失敗(取り消し・別のアカウント・時間切れ・開始の失敗)は、このモーダルを開いた状態で戻り、エラー枠に出す。
 
 import { usePathname } from "next/navigation";
@@ -15,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { IgGlyph } from "@/components/anon/icons";
 import { Btn, Modal, SessionExpiredMessage } from "@/components/hf";
+import type { AskLeave } from "@/components/portfolio/workspace/use-leave-guard";
 import { checkAccountDeletionSession } from "@/lib/server-actions/owner";
 
 interface DeleteModalProps {
@@ -22,12 +24,14 @@ interface DeleteModalProps {
   reauthFailed?: boolean;
   /** モーダルを閉じる(キャンセル)。 */
   onClose: () => void;
+  /** 離れる前に聞く口。画面に残る枝では、渡された `back` を呼ぶ。 */
+  guard: AskLeave;
 }
 
 /** 退会の再確認の失敗の文言。 */
 const REAUTH_FAILED_MESSAGE = "本人確認ができませんでした。もう一度お試しください。";
 
-export function DeleteModal({ reauthFailed = false, onClose }: DeleteModalProps) {
+export function DeleteModal({ reauthFailed = false, onClose, guard }: DeleteModalProps) {
   const [error, setError] = useState<string | null>(reauthFailed ? REAUTH_FAILED_MESSAGE : null);
   // セッション切れ(auth_required)の印。文は部品が持ち、押すとログインの画面へ移る。
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -53,26 +57,27 @@ export function DeleteModal({ reauthFailed = false, onClose }: DeleteModalProps)
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submittedRef.current) return;
-    submittedRef.current = true;
-    setError(null);
-    setSessionExpired(false);
-    setPending(true);
-    void (async () => {
-      try {
-        const result = await checkAccountDeletionSession();
-        if (!result.ok) {
-          submittedRef.current = false;
-          setPending(false);
-          setSessionExpired(true);
-          return;
-        }
-        formRef.current?.submit(); // onSubmit を通さない送信
-      } catch {
+    guard((back) => {
+      submittedRef.current = true;
+      setError(null);
+      setSessionExpired(false);
+      setPending(true);
+      const stay = (show: () => void) => {
         submittedRef.current = false;
         setPending(false);
-        setError(REAUTH_FAILED_MESSAGE);
-      }
-    })();
+        show();
+        back();
+      };
+      void (async () => {
+        try {
+          const result = await checkAccountDeletionSession();
+          if (result.ok) formRef.current?.submit(); // onSubmit を通さない送信
+          else stay(() => setSessionExpired(true));
+        } catch {
+          stay(() => setError(REAUTH_FAILED_MESSAGE));
+        }
+      })();
+    });
   };
 
   return (
@@ -95,9 +100,7 @@ export function DeleteModal({ reauthFailed = false, onClose }: DeleteModalProps)
           <Btn
             label={pending ? "送信しています…" : "Instagram で確認して削除"}
             icon={<IgGlyph size={18} />}
-            variant="solid"
             full
-            arrow={false}
             type="submit"
           />
         </form>

@@ -2,7 +2,7 @@
 //
 // クライアントへ渡すのは、種類と日付(日時)の文字列だけ(時刻の生の値・状態の列の値・閉じた印の値は渡さない)。
 // 状態の列で 3 つの知らせは排他: reauth_required → 接続切れ、deauthorized → 消える日、active → 復元の後(閉じていなければ)。
-// 知らせを足す時は、種類を 1 つ足し、`noticeFromRow` と `OwnerAccountNotice` の描き分けを足す。
+// 知らせを足す時は、種類を 1 つ足し、`noticeFromRow` と `OwnerNotices` の描き分けを足す。
 
 import type { ProductsState } from "@/components/portfolio/ProductsView";
 

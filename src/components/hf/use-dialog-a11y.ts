@@ -99,9 +99,14 @@ function canRestoreFocus(element: HTMLElement | null): element is HTMLElement {
  *
  * @param onClose Esc で呼ぶ閉じる関数。**× ボタンと同一の関数を渡すこと**
  *   (閉じる経路を 2 つにしない。spec §19.6 の「モーダルを閉じる」が両方に効く)。
+ * @param focusContainer 始めのフォーカスを窓そのものに置く(画面を開いただけで出る窓。利用者が押して開いた窓では渡さない)。
+ *   Tab で「閉じる」へ進む。
  * @returns ダイアログ本体(dialog ロールを持つ要素)に付ける ref。
  */
-export function useDialogA11y(onClose?: () => void): {
+export function useDialogA11y(
+  onClose?: () => void,
+  focusContainer = false,
+): {
   ref: RefObject<HTMLDivElement | null>;
 } {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -128,8 +133,8 @@ export function useDialogA11y(onClose?: () => void): {
 
     // 3. 初期フォーカス = ダイアログ内 DOM 順で最初のフォーカス可能要素
     //    (現行 5 面はすべて「閉じる」ボタン。破壊的ボタンを初期フォーカスにしないため
-    //     本文の最初の入力欄には当てない)。皆無なら container 自身へ。
-    const firstFocusable = focusablesIn(container)[0];
+    //     本文の最初の入力欄には当てない)。皆無か focusContainer なら container 自身へ。
+    const firstFocusable = focusContainer ? undefined : focusablesIn(container)[0];
     if (firstFocusable !== undefined) {
       firstFocusable.focus();
     } else {
@@ -194,7 +199,7 @@ export function useDialogA11y(onClose?: () => void): {
       if (canRestoreFocus(previouslyFocused))
         previouslyFocused.focus({ preventScroll: true });
     };
-  }, []);
+  }, [focusContainer]);
 
   return { ref };
 }

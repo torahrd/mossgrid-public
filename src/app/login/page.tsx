@@ -1,6 +1,5 @@
 // ログイン `/login`(spec §19.3 / §10 / §19.6)。Server Component。
-// design/handoff/project/hf-anon.jsx の Login() を逐語移植(Frame 除外)。
-// AuthShell(eyebrow LOG IN)+ バナー + IgButton(client)+ /signup 誘導。
+// 動く犬の印・バナー・ボタン(IgButton)・同意の文・/signup への誘導。寸法は 1920 幅のデザインの比。
 //
 // バナー 2 系統(いずれも error 枠の hf-anon バナー意匠):
 //  1. `?error=<code>`(OAuth callback 失敗由来、spec §10 L463)→ loginErrorMessage で文言写像。
@@ -14,14 +13,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { AuthShell } from "@/components/anon/AuthShell";
+import { AuthShell, Breakable } from "@/components/anon/AuthShell";
+import { ComingSoonDialog } from "@/components/anon/ComingSoonDialog";
+import { ConsentNote } from "@/components/anon/ConsentNote";
 import { IgButton } from "@/components/anon/IgButton";
-import { Notice } from "@/components/hf";
+import { LoopVideo } from "@/components/anon/LoopVideo";
+import { MARK_MOTION_SRC, MARK_STILL_SRC } from "@/components/anon/media";
+import { Squares } from "@/components/anon/Squares";
+import { Notice, SERVICE } from "@/components/hf";
 import { sanitizeNext } from "@/lib/auth/auth-flow";
 import { loginErrorMessage } from "@/lib/anon/login-error";
 
-// 題は見出し(おかえりなさい)と別の語にする。
-export const metadata: Metadata = { title: "ログイン" };
+/** 見えない見出しと題で同じ字を使う。 */
+const TITLE = "ログイン";
+
+export const metadata: Metadata = { title: TITLE };
 
 interface LoginPageProps {
   searchParams: Promise<{ error?: string; next?: string }>;
@@ -39,47 +45,56 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <AuthShell
-      eyebrow="LOG IN"
-      title="おかえりなさい"
-      sub="Instagram のアカウントで続けます。"
+      title={TITLE}
+      className="pt-11 pb-27.5 md:pt-[clamp(95px,12.4vw,238px)] md:pb-[clamp(110px,11.8vw,227px)]"
     >
-      {/* エラーバナー。色は装飾ではなく state なので Quiet Signal の --state-error(vermilion)。 */}
-      {errorMessage && (
-        <Notice tone="error" mark="regular">
-          {errorMessage}
-        </Notice>
-      )}
-      {sessionExpired && (
-        <Notice tone="error" mark="regular">
-          セッションが切れました。もう一度ログインしてください。
-        </Notice>
-      )}
+      {/* 失敗・期限切れの知らせがある時は、それを隠さないため出さない。 */}
+      {!errorMessage && !sessionExpired && <ComingSoonDialog />}
+      <Squares edge="right" className="absolute top-30 right-0 md:top-[min(17.76vw,341px)]" />
+      <Squares edge="bottom" className="absolute bottom-0 left-6 md:left-[min(5.99vw,115px)]" />
 
-      <IgButton next={safeNext ?? undefined} />
+      {/* 動く印。動画の上下は白い余白なので、下のボタンとの間は詰める。 */}
+      <LoopVideo
+        src={MARK_MOTION_SRC}
+        poster={MARK_STILL_SRC}
+        label={SERVICE}
+        className="size-[clamp(120px,12.083vw,232px)]"
+      />
 
-      {/* 規約同意文(初めての人は /signup を経ずにここから登録する) */}
-      <div className="font-ui text-small leading-[1.9] tracking-jp text-ink-muted">
-        続けることで、
-        <Link href="/terms" className="text-ink underline underline-offset-2">
-          利用規約
-        </Link>{" "}
-        と{" "}
-        <Link href="/privacy" className="text-ink underline underline-offset-2">
-          プライバシーポリシー
-        </Link>{" "}
-        に同意したものとみなされます。
+      {/* エラーバナー。色は装飾ではなく状態なので、文言とセットの状態色を使う。 */}
+      <div className="relative mb-6 flex w-full max-w-[520px] flex-col gap-4 text-left font-light empty:hidden md:mb-0">
+        {errorMessage && (
+          <Notice tone="error" mark="regular">
+            {errorMessage}
+          </Notice>
+        )}
+        {sessionExpired && (
+          <Notice tone="error" mark="regular">
+            セッションが切れました。もう一度ログインしてください。
+          </Notice>
+        )}
       </div>
 
-      {/* サインアップ誘導 */}
-      <div className="border-t border-line-soft pt-6 font-ui text-small tracking-jp text-ink">
-        はじめての方は{" "}
-        <Link
-          href="/signup"
-          className="text-ink underline decoration-line-strong underline-offset-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-        >
-          サインアップ
-        </Link>
+      {/* 規約の同意の文は、初めての人が /signup を経ずにここから登録することもあるため置く。 */}
+      <div className="mt-0 md:mt-[min(2.29vw,44px)]">
+        <IgButton
+          label="Instagramでログイン"
+          size="xl"
+          glyph={false}
+          next={safeNext ?? undefined}
+          footer={<ConsentNote />}
+        />
       </div>
+
+      <p className="mt-5.5 text-balance leading-[1.75] md:mt-[clamp(14px,1.09vw,21px)]">
+        <Breakable>MossGridアカウントの|ご利用は|はじめてですか？</Breakable>
+      </p>
+      <Link
+        href="/signup"
+        className="relative leading-[1.75] underline underline-offset-[0.2em] before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+      >
+        はじめての方はこちら！
+      </Link>
     </AuthShell>
   );
 }

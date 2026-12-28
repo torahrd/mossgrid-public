@@ -1,9 +1,9 @@
 "use server";
 
 /**
- * 本人メニュー(ハンバーガードロワー + モーダル3種)の Server Action。
+ * 本人メニュー(ハンバーガードロワー + 窓 2 つ)と contact のタブの Server Action。
  *
- * spec §6 Server Action 表 #2 / #8〜#14 / §7(OTP)・§8(削除)・§9(Contact 設定)・§19.5。
+ * spec §6 Server Action 表 #2 / #8〜#15 / §7(OTP)・§8(削除)・§9(連絡先メール)・§19.5。
  *
  * 共通規律(§6 / §12):
  * - 全 Action は `ActionResult<T, E>` を返す(`@/lib/result`)。E は §6 15 種の部分集合のみ
@@ -12,7 +12,7 @@
  * - OTP 系は B4 `_otp-core.ts` の `issueOTP` / `verifyOTP` を purpose 別に呼ぶ薄ラッパに留める
  *   (`pending_management_actions` への直接 SQL は core のみ。本ファイルからは直叩きしない)。
  * - JWT claim を変える Action のみ `refreshSession()`(§12 層6)= **changeUrlSlug のみ**
- *   (`changeDisplayNameEn`・`dismissRestoreNotice` も claim に載らない列を書くため呼ばない)。
+ *   (`dismissRestoreNotice` も claim に載らない列を書くため呼ばない)。
  *   contact_email / is_contact_form_enabled は claim に載らないため refreshSession 不要。
  * - Service Role は本ファイルでは直接使わない(contact_email の書込は contact-email-store、退会の nonce は
  *   lib/auth/account-deletion-reauth。退会の削除そのものは `/auth/callback`)。それ以外は本人 RLS。
@@ -35,7 +35,6 @@ import { type ActionResult, err, ok } from "@/lib/result";
 import {
   classifySlugWriteResult,
   normalizeSlug,
-  validateDisplayNameEn,
   validateSlugFormat,
 } from "@/lib/setup/slug";
 import { writeVerifiedContactEmail } from "@/lib/contact/contact-email-store";
@@ -137,62 +136,6 @@ export async function changeUrlSlug(input: {
 }
 
 /**
- * 英字名(display_name_en)を変更する(spec §6 #14 / §19.5)。
- *
- * 処理:
- * 1. `getUser()` → 未認証なら `auth_required`。
- * 2. `validateDisplayNameEn`(trim・空なら null = 和名に戻す)。入力は文字列でなければ `validation_failed`。
- * 3. profiles UPDATE {display_name_en} WHERE id=user(RLS 本人・列 GRANT 済。Service Role は使わない)。
- * 4. 本人行の url_slug を SELECT し、`revalidatePath('/<slug>', 'layout')`
- *    (ヘッダーは `[slug]/layout.tsx` にあるので layout ごと)。
- *
- * display_name_en は JWT claim に載らないため refreshSession は呼ばない。**return**(redirect しない)。
- * 対象の行は入力で指定させない(常に getUser の本人)。
- *
- * @param input - `{ displayNameEn }`(生の入力)。
- * @returns 成功時 `{ ok:true, data:null }`、想定内失敗は `{ ok:false, error }`。
- */
-export async function changeDisplayNameEn(input: {
-  displayNameEn: string;
-}): Promise<ActionResult<null, "auth_required" | "validation_failed">> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (user === null) return err("auth_required");
-
-  if (typeof input.displayNameEn !== "string") {
-    return err("validation_failed", {
-      fieldErrors: { displayNameEn: "名前(英字)の形式を確認してください。" },
-    });
-  }
-  const displayNameEn = validateDisplayNameEn(input.displayNameEn);
-
-  const { error: updateError } = await supabase
-    .schema("private")
-    .from("profiles")
-    .update({ display_name_en: displayNameEn })
-    .eq("id", user.id);
-  if (updateError !== null) {
-    // SEC-2: 入力値・DB エラー詳細は載せない。
-    throw new Error("changeDisplayNameEn: profiles UPDATE failed");
-  }
-
-  const { data: profile } = await supabase
-    .schema("private")
-    .from("profiles")
-    .select("url_slug")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profile?.url_slug) {
-    revalidatePath(`/${profile.url_slug}`, "layout");
-  }
-
-  return ok(null);
-}
-
-/**
  * Contact 公開 ON/OFF を切り替える(spec §6 #9 / §9 不変条件)。
  *
  * 処理:
@@ -260,7 +203,7 @@ export async function toggleContactForm(input: {
 }
 
 /**
- * Contact モーダルの contact_email 登録/変更 OTP を発行する(spec §6 #10)。
+ * 作家画面の contact のタブの contact_email 登録/変更 OTP を発行する(spec §6 #10)。
  *
  * `requestSetupContactEmailOTP` と同型:getUser → メアド最小検証(空/不正は core を呼ばず
  * `validation_failed`)→ 止められている今の連絡先と同じアドレスなら core を呼ばず `validation_failed`
@@ -319,7 +262,7 @@ export async function requestContactEmailOTP(input: {
 }
 
 /**
- * Contact モーダルの contact_email OTP を検証して登録を確定する(spec §6 #11)。
+ * 作家画面の contact のタブの contact_email OTP を検証して登録を確定する(spec §6 #11)。
  *
  * 処理:
  * 1. `getUser()` → 未認証なら `auth_required`。
@@ -373,9 +316,9 @@ export async function verifyContactEmailOTP(input: {
 }
 
 /**
- * 連絡先メールの確認コードのモーダルを閉じたとき、未消費の OTP を即時に失効する(spec §6 #15・§19.6)。
+ * 連絡先メールの確認コードの画面から離れたとき、未消費の OTP を即時に失効する(spec §6 #14・§19.6)。
  *
- * 本人メニューの Contact 設定と初期設定の連絡先モーダルの両方が使う(purpose は
+ * 作家画面の contact の枠と初期設定の連絡先モーダルの両方が使う(purpose は
  * `contact_email_verification` 固定)。`getUser()` → 未認証なら `auth_required` →
  * `discardPendingOTP`(行は消さず `consumed_at` を入れる = レート枠を戻さない)。
  *
@@ -474,7 +417,7 @@ export async function checkAccountDeletionSession(): Promise<ActionResult<null, 
 }
 
 /**
- * 復元の後の知らせ(「消えた変更」)を閉じた事を、本人の行に残す(spec §6 #16 / §19.4)。
+ * 復元の後の知らせ(「消えた変更」)を閉じた事を、本人の行に残す(spec §6 #15 / §19.4)。
  *
  * 処理:
  * 1. `getUser()` → 未認証なら `auth_required`。

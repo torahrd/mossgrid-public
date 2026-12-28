@@ -5,11 +5,14 @@
 // 実 Action(changeUrlSlug)+ slug ローカル形式検証(SetupForm 踏襲)へ置換する。
 //
 // 確定で changeUrlSlug を呼ぶ。成功時は Action 内 redirect で新 slug の Products へ遷移する
-// (このコンポーネントへは戻らない)。失敗は validation_failed/conflict をインライン表示。
+// (このコンポーネントへは戻らない)。失敗は validation_failed/conflict・通信の失敗をインライン表示。
+// 確定は、形の検査の後に、離れる前の窓(`guard`)を通す(保存していない変更がある時だけ聞く)。
 
+import { unstable_rethrow } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { Btn, Field, Modal, SessionExpiredMessage } from "@/components/hf";
+import type { AskLeave } from "@/components/portfolio/workspace/use-leave-guard";
 import { changeUrlSlug } from "@/lib/server-actions/owner";
 import { normalizeSlug, validateSlugFormat } from "@/lib/setup/slug";
 import {
@@ -26,9 +29,14 @@ interface UrlModalProps {
   host: string;
   /** モーダルを閉じる(キャンセル)。 */
   onClose: () => void;
+  /** 離れる前に聞く口。画面に残る枝では、渡された `back` を呼ぶ。 */
+  guard: AskLeave;
 }
 
-export function UrlModal({ currentSlug, host, onClose }: UrlModalProps) {
+/** 通信の失敗などの文(エラーの画面 `src/app/error.tsx` と同じ字)。 */
+const UNEXPECTED_ERROR_MESSAGE = "エラーが発生しました。時間をおいて、もう一度お試しください。";
+
+export function UrlModal({ currentSlug, host, onClose, guard }: UrlModalProps) {
   const [slug, setSlug] = useState(currentSlug);
   const [error, setError] = useState<string | null>(null);
   // auth_required(ログインが切れていた)の印。文は部品が持ち、押すとログインの画面へ移る。
@@ -40,25 +48,23 @@ export function UrlModal({ currentSlug, host, onClose }: UrlModalProps) {
 
   const onConfirm = () => {
     if (submitting || !localValid) return;
-    setError(null);
-    setSessionExpired(false);
-    startSubmit(async () => {
-      // 成功時は Action 内 redirect が遷移を起こすため、ここへは戻らない(失敗時のみ復帰)。
-      const result = await changeUrlSlug({ urlSlug: slug });
-      if (result.ok) return; // 到達しない(redirect)。型上の網羅。
-
-      if (result.error === "validation_failed") {
-        setError(result.fieldErrors?.urlSlug ?? URL_FORMAT_FALLBACK_MESSAGE);
-        return;
-      }
-      if (result.error === "conflict") {
-        setError(URL_TAKEN_MESSAGE);
-        return;
-      }
-      if (result.error === "auth_required") {
-        setSessionExpired(true);
-        return;
-      }
+    guard((back) => {
+      setError(null);
+      setSessionExpired(false);
+      startSubmit(async () => {
+        try {
+          // 成功時は Action 内 redirect が遷移を起こすため、ここへは戻らない(失敗時のみ復帰)。
+          const result = await changeUrlSlug({ urlSlug: slug });
+          if (result.ok) return; // 到達しない(redirect)。型上の網羅。
+          if (result.error === "auth_required") setSessionExpired(true);
+          else if (result.error === "conflict") setError(URL_TAKEN_MESSAGE);
+          else setError(result.fieldErrors?.urlSlug ?? URL_FORMAT_FALLBACK_MESSAGE);
+        } catch (e) {
+          unstable_rethrow(e); // 成功の移り(redirect)も例外で来る。
+          setError(UNEXPECTED_ERROR_MESSAGE);
+        }
+        back();
+      });
     });
   };
 
@@ -84,9 +90,7 @@ export function UrlModal({ currentSlug, host, onClose }: UrlModalProps) {
         )}
         <Btn
           label={submitting ? "変更しています…" : "確定"}
-          variant="solid"
           full
-          arrow={false}
           onClick={onConfirm}
         />
       </div>

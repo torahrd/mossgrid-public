@@ -10,7 +10,11 @@ import { normalizeSlug, validateSlugFormat, type SlugFormatReason } from "@/lib/
 /** 初期設定の画面の欄の名前。 */
 export const SETUP_URL_FIELD_LABEL = "公開ページの URL";
 /** 初期設定の画面の見出しの下の文。 */
-export const SETUP_URL_SUB = "公開ページの URL と表示名を決めます。あとから変更できます。";
+export const SETUP_URL_SUB = "公開ページの URL と名前を決めます。あとから変更できます。";
+/** 名前(日本語)の欄の名前(初期設定と、作家画面の about)。 */
+export const NAME_FIELD_LABEL = "名前(日本語)";
+/** 名前(日本語)が空の時の文。 */
+export const NAME_REQUIRED_MESSAGE = "名前(日本語)を入力してください。";
 /** 「URL を変更」の窓の欄の名前。 */
 export const CHANGE_URL_FIELD_LABEL = "新しい URL";
 /** 使用済み(conflict)の文。 */

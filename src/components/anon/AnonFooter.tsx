@@ -1,51 +1,57 @@
-// anon/AnonFooter.tsx — LP `/` 共通フッターの slim anon 版(Server Component)。
+// anon/AnonFooter.tsx — 匿名の画面の共通フッター(ロゴと 3 つの列)。Server Component。
 //
-// spec §19.2(共通フッター構成)+ mock `.ftr`:
-//   POWERED BY MossGrid(リンクなし・サービス名は SERVICE 定数)+ 利用規約 + プライバシーポリシー
-//   + 運営者への連絡(運営者 = 開発者本人の X への外部リンク。アプリ内 route/メールフォームなし)。
-// anon LP は作家名が無いため **© + 作家名を外した slim 変種**。
-//
-// 配線範囲: §19.3 で footer を列挙するのは LP のみ。本コンポーネントは LP `/` 専用に配線し、
-// 他 anon 画面(login/signup/terms/privacy)には付けない(spec 逐語)。
-// B6 の PortfolioFooter(作家名/©あり版・§20.3)とは別物として共存・再利用する(過剰抽象化しない)。
-//
-// state/handler なし → Server Component。色・書体は @theme トークン経由。
+// 寸法は 1920 幅のデザインの比(高さ 653・ロゴの左 160・列の左 726 / 1019 / 1312・行 60)。
+// 行は、狭くしても押す所の 44px を下回らない。48rem 未満はロゴを上に置き、列はデザインと同じ横に 3 つ。
+// 列の見出しは h2 にしない(規約などの本文の節の見出しの並びに混ざるため)。<ul> の名前として結ぶ。
+// 作家のページのフッター(PortfolioFooter)とは別物(作家名と © があり、列が無い)。
 
-import Link from "next/link";
+import Image from "next/image";
+import { useId } from "react";
 
 import { SERVICE } from "@/components/hf";
 
-/** 運営者(開発者本人)の X(spec §19・§20)。 */
-const OWNER_X_URL = "https://x.com/HToranosuke";
-
-// タップ領域 44px: 見える箱は縦 padding 6px のまま、before: で当たり判定だけ広げる。
-const LINK_CLASS =
-  "relative inline-flex items-center py-1.5 font-latin text-small font-normal tracking-latin text-ink-muted no-underline before:absolute before:-inset-x-1 before:-inset-y-2 before:content-[''] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink";
+import { FOOTER_COLUMNS } from "./links";
+import { LOGO_SRC } from "./media";
+import { SectionLink } from "./SectionLink";
 
 export function AnonFooter() {
+  const id = useId();
   return (
-    <footer className="mt-ftr-top flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 bg-paper px-side pb-8 font-latin text-small font-normal tracking-latin text-ink-muted">
-      <span>{SERVICE}</span>
-
+    <footer className="flex-none bg-band px-6 pt-10 pb-11 font-anon text-note font-normal text-footer-ink md:flex md:text-bar md:min-h-[clamp(261px,34.01vw,653px)] md:pt-[clamp(56px,8.4375vw,162px)] md:pr-5 md:pl-[min(8.333vw,160px)]">
+      <div className="flex-none md:mt-[min(0.52vw,10px)] md:w-[min(29.48vw,566px)]">
+        <Image
+          src={LOGO_SRC}
+          alt={SERVICE}
+          width={301}
+          height={45}
+          className="h-3.5 w-auto md:h-[clamp(18px,2.344vw,45px)]"
+        />
+      </div>
       <nav
         aria-label="フッター"
-        className="flex flex-wrap items-center gap-x-6 gap-y-2"
+        className="mt-5 grid grid-cols-[auto_auto_auto] justify-between md:mt-0 md:flex-1 md:justify-normal md:grid-cols-[min(15.26vw,293px)_min(15.26vw,293px)_1fr]"
       >
-        <Link href="/terms" className={LINK_CLASS}>
-          利用規約
-        </Link>
-        <Link href="/privacy" className={LINK_CLASS}>
-          プライバシーポリシー
-        </Link>
-        <a
-          href={OWNER_X_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={LINK_CLASS}
-        >
-          運営者への連絡
-        </a>
-        <span className="py-1.5">POWERED BY {SERVICE}</span>
+        {FOOTER_COLUMNS.map(({ title, links }, i) => (
+          <div key={title}>
+            <p id={`${id}-${i}`} className="leading-[clamp(44px,3.125vw,60px)] md:mb-[min(3.125vw,60px)]">
+              {title}
+            </p>
+            <ul aria-labelledby={`${id}-${i}`}>
+              {links.map(({ label, href, external }) => (
+                <li key={href} className="leading-[clamp(44px,3.125vw,60px)]">
+                  <SectionLink
+                    href={href}
+                    target={external ? "_blank" : undefined}
+                    rel={external ? "noopener noreferrer" : undefined}
+                    className="inline-flex min-w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                  >
+                    {label}
+                  </SectionLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </nav>
     </footer>
   );

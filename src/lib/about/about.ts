@@ -14,8 +14,6 @@
 export interface AboutBiographyRow {
   /** 西暦(任意・null 可)。schema `profile_biography.year int`(nullable)。 */
   year: number | null;
-  /** カテゴリ(任意)。schema `profile_biography.category text`(nullable)。 */
-  category: string | null;
   /** 内容(必須・非空)。schema `profile_biography.content text not null`。 */
   content: string;
 }
@@ -50,6 +48,37 @@ export const ABOUT_LIMITS = { links: 25, biography: 50 } as const;
 const YEAR_MIN = 1000;
 const YEAR_MAX = 9999;
 
+const isValidYear = (year: number): boolean =>
+  Number.isInteger(year) && year >= YEAR_MIN && year <= YEAR_MAX;
+
+/** 年の欄に打った字を、保存に送る値にする(空は null。数にならない字は NaN で、検査が誤りにする)。 */
+export function yearFromInput(raw: string): number | null {
+  const text = raw.trim();
+  return text === "" ? null : Number(text);
+}
+
+/**
+ * 打っている途中の経歴を、保存した後の訪問者のページと同じ順に並べる(作家画面のプレビュー)。
+ *
+ * 検査を通る年だけを数にして新しい順。年なしと、通らない年(全角の数字など)は最後に置き、通らない年は打った字の
+ * まま出す。同じ年どうしと、最後の組の中は、元の順。
+ */
+export function orderBiographyDraft(
+  rows: readonly { year: string; content: string }[],
+): { year: number | string | null; content: string }[] {
+  const placed = rows.map((row) => {
+    const year = yearFromInput(row.year);
+    const valid = year !== null && isValidYear(year);
+    return {
+      rank: valid ? year : -Infinity,
+      row: { year: valid ? year : year === null ? null : row.year, content: row.content },
+    };
+  });
+  return placed
+    .sort((a, b) => (a.rank === b.rank ? 0 : b.rank - a.rank))
+    .map(({ row }) => row);
+}
+
 /**
  * `profiles.bio`(空行区切り)を段落配列へ分割する。
  *
@@ -71,7 +100,7 @@ export function splitStatementParagraphs(bio: string | null): string[] {
  * `saveAboutEdit` 入力を検証する(schema not null 制約に整合)。
  *
  * - 経歴行: `content` 必須非空(trim 後)。`year` は null 可、非 null なら整数かつ
- *   `[YEAR_MIN, YEAR_MAX]`。`category` は任意(検証なし)。
+ *   `[YEAR_MIN, YEAR_MAX]`。
  * - リンク行: `label` / `url` 必須非空(trim 後)。url の形式厳密検証は F-2-N4 で後送り。
  *
  * - 件数: 経歴 `ABOUT_LIMITS.biography`・リンク `ABOUT_LIMITS.links` まで。超えたら
@@ -89,10 +118,8 @@ export function validateAboutInput(input: AboutInput): AboutValidation {
     if (row.content.trim().length === 0) {
       fieldErrors[`biography.${i}.content`] = "内容を入力してください。";
     }
-    if (row.year !== null) {
-      if (!Number.isInteger(row.year) || row.year < YEAR_MIN || row.year > YEAR_MAX) {
-        fieldErrors[`biography.${i}.year`] = "年は西暦で入力してください。";
-      }
+    if (row.year !== null && !isValidYear(row.year)) {
+      fieldErrors[`biography.${i}.year`] = "年は西暦で入力してください。";
     }
   });
 

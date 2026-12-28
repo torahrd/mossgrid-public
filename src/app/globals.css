@@ -4,9 +4,9 @@
    MossGrid — デザイン トークン
    正本 = docs/specification.md §20.1 / §20.1a。出所 = デザインの見本と mock。
 
-     · 黒白。アクセント色は無い（状態色 error / warning / success は残す）
+     · 黒白（ボタンは灰の丸）。アクセント色は無い（状態色 error / warning / success は残す）
      · ライトモード単一 — dark mode / テーマ切替は作らない
-     · 書体は Inter（欧文）と Noto Sans JP（和文）の 2 本
+     · 書体は Inter（欧文）と Noto Sans JP（和文）の 2 本（匿名の画面の帯・メニュー・フッターと、トップページ・/signup・/login の本文だけ PT Sans）
      · 余白と文字は vw の clamp（1920 幅で PDF の寸法に一致し、狭い幅では縮む）
 
    @font-face は書かない（next/font が自己ホストを生成。families は
@@ -31,6 +31,26 @@
   --color-line-soft: rgba(0, 0, 0, 0.06);
   --color-line-strong: rgba(0, 0, 0, 0.3);
 
+  /* ---- ボタン（枠や塗りのあるボタンは全部この 1 組。白い字との比は 4.54 と 11.7） ---- */
+  --color-button: #767676;
+  --color-button-hover: #383838; /* 重ねた時・押している間 */
+
+  /* ---- 匿名の画面の帯・フッター（地と、フッターの字） ---- */
+  --color-band: #f4f4f4;
+  --color-footer-ink: #505050;
+  --color-anon-ink: #575757; /* /signup・/login の本文と、トップページの料金 */
+
+  /* ---- トップページ ---- */
+  --color-moss-deep: #14691e; /* Create Now!! */
+  --color-card-line: #707070; /* サンプルの枠の線 */
+  --color-arrow: #5f5f5f; /* サンプルの下向きの矢印 */
+
+  /* ---- 匿名の画面の四角の飾り ---- */
+  --color-moss-1: #009245;
+  --color-moss-2: #97cc7f;
+  --color-moss-3: #64bc6a;
+  --color-moss-4: #339133;
+
   /* ---- Semantic state — 状態色は必ず文言とセットで使い、装飾に使わない ----
      `-deep` は白地で本文コントラスト AA を満たすための派生。
      success は旧アクセントと同値だが役割が別（文言とセットで使う）。 */
@@ -47,17 +67,6 @@
   --color-backdrop: rgba(255, 255, 255, 0.7);
   --color-paper-overlay: rgba(255, 255, 255, 0.92);
 
-  /* ---- <Img/> のプレースホルダ地（冷たい無彩色。黄みを入れない） ----
-     実画像が入るまでの繋ぎ。tone の選択だけを TS が持ち、値はここにある。 */
-  --color-tone-1: #e8eaec;
-  --color-tone-2: #eef0f1;
-  --color-tone-3: #e2e5e8;
-  --color-tone-4: #f0f1f3;
-  --color-tone-5: #e6e9eb;
-  --color-tone-6: #ebedef;
-  --color-tone-7: #e4e6e9;
-  --color-tone-8: #f1f2f4;
-
   /* ---- Type scale（mock の clamp。1920 幅の値は右） ---- */
   --text-name: clamp(17px, 1.5625vw, 30px); /* 30px */
   --text-nav: clamp(14px, 1.25vw, 24px); /* 24px */
@@ -65,7 +74,17 @@
   --text-small: clamp(11px, 0.68vw, 13px); /* 13px */
   --text-mark: clamp(11px, 0.73vw, 14px); /* 14px */
   --text-feature: clamp(15px, 1.15vw, 22px); /* 22px */
-  --text-display: clamp(28px, 3.4vw, 64px); /* 64px */
+  --text-display: clamp(14px, max(4.17vw, min((100vw - 40px) / 19.5, 32px)), 80px); /* 80px。トップページの h1・誘いの 2 行。スマホの幅では、h1 の 2 行目が 1 行に入る大きさ */
+  --text-cta: clamp(34px, max(8.33vw, min(11vw, 64px)), 160px); /* 160px。Create Now!! */
+  --text-sample: clamp(18px, max(4.9vw, min(5.7vw, 34px)), 95px); /* 95px。Sample の 3 行 */
+  --text-plan: clamp(11px, max(2.24vw, min((100vw - 40px) / 24.8, 20px)), 43px); /* 43px。料金の文。スマホの幅では、一番長い行が 1 行に入る大きさ */
+  --text-plan-big: clamp(26px, max(5.2vw, min((100vw - 40px) / 10.4, 44px)), 100px); /* 100px。料金の文の Free・800 */
+  --text-price: clamp(28px, max(3.28vw, min(8vw, 36px)), 63px); /* 63px。料金の枠の ¥0・¥800 */
+  --text-note: clamp(12px, max(1.4vw, min(3.2vw, 14px)), 27px); /* 27px。トップページの注意書き。スマホの幅では、1 つ目の項目が 1 行に入る大きさ */
+  --text-bar: clamp(14px, 1.302vw, 25px); /* 25px。匿名の画面の帯・メニュー・フッター */
+  --text-lead: clamp(18px, 1.82vw, 35px); /* 35px。/signup の手順の見出し */
+  --text-anon: clamp(14px, 1.05vw, 20px); /* 20px。/signup・/login の文と、トップページの料金の枠の中 */
+  --text-consent: clamp(12px, 1.094vw, 21px); /* 21px。同意の文と、トップページの料金の下の文 */
 
   /* ---- Spacing（1920 幅で 120 / 120 / 120 …。狭い幅では縮む） ---- */
   --spacing-side: clamp(20px, 6.25vw, 120px);
@@ -103,6 +122,9 @@
   --font-latin: var(--font-inter), system-ui, sans-serif;
   --font-ui: var(--font-inter), var(--font-noto-sans-jp),
     "Hiragino Kaku Gothic ProN", sans-serif;
+  /* 匿名の画面の帯・メニュー・フッターと、トップページ・/signup・/login の本文（変数は anon/fonts.ts。AnonShell の中だけで効く）。 */
+  --font-anon: var(--font-pt-sans), "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    var(--font-noto-sans-jp), sans-serif;
 }
 
 body {
@@ -111,23 +133,6 @@ body {
   font-family: var(--font-ui);
   font-weight: 300;
   font-size: var(--text-body);
-}
-
-/* -------------------------------------------------------------
-   <Img/> のプレースホルダ地。
-   tone は JS から --hf-tone の 1 変数だけを注入する
-   （hex をコンポーネントへ散らさないため。inline style の唯一の例外）。
-   ------------------------------------------------------------- */
-.hf-tone {
-  background: var(--hf-tone);
-}
-/* 明るい側は color-mix で作る（旧 hfLighten の JS 計算を CSS へ移した）。 */
-.hf-tone-sheen {
-  background: radial-gradient(
-    120% 90% at 26% 16%,
-    color-mix(in srgb, var(--hf-tone) 50%, #fff),
-    var(--hf-tone) 62%
-  );
 }
 
 /* -------------------------------------------------------------
@@ -149,11 +154,10 @@ html[data-dialog-open] {
    帯（<header>）は Tailwind の class で sticky top-0 z-20。並び（<nav class="hdr-nav">）は帯の兄弟で、
    状態は use-header-layout.ts が data-hdr-mode（fits / overlap / tall。未判定は無し）・data-hdr-open に載せ、
    止まる位置の数だけを --hdr-nav-top・--hdr-open-top に入れる（寸法はここが持つ）。
-   --hdr-shift（本人 46px = 44 − 10 + 12。ハンバーガーの左 12px）は nav の class が入れる。
-   z: 帯 20 < 並び 21 < OwnerMenu の層 50。未判定と tall は、並びを流す（帯の下へ隠れる）。
+   z: 帯 20 < 並び 21。未判定と tall は、並びを流す（帯の下へ隠れる）。
    ------------------------------------------------------------- */
 .hdr-nav {
-  margin-right: calc(var(--spacing-side) + var(--hdr-shift, 0px));
+  margin-right: var(--spacing-side);
 }
 /* 重ならない: 並びは上がって、名前の行と縦の中心が揃う所で止まる。 */
 .hdr-nav[data-hdr-mode="fits"] {
@@ -169,7 +173,7 @@ html[data-dialog-open] {
   align-self: stretch;
   justify-content: flex-end;
   margin-right: 0;
-  padding-right: calc(var(--spacing-side) + var(--hdr-shift, 0px));
+  padding-right: var(--spacing-side);
   padding-bottom: var(--spacing-hdr-nav);
   margin-bottom: calc(-1 * var(--spacing-hdr-nav));
   background: var(--color-paper);
@@ -236,6 +240,21 @@ header[data-hdr-tall] {
   }
 }
 
+/* -------------------------------------------------------------
+   作品の画像・動画と about の丸い画像の箱(MediaBox)。簡単な保存の操作を防ぐ。出所 = spec §20.4。
+   touch-callout: 無いと iPhone の長押しで「“写真”に保存」が出る(iPhone と iPad 専用。ほかのブラウザは無視する)。
+   user-select: 無いと iPhone の長押しで近くの文字が選ばれ、パソコンで文と一緒に選んでコピーすると画像も渡る(Safari は -webkit- 付きだけを読む)。
+   img の pointer-events: 無いと画像をデスクトップへドラッグして保存でき、JS が動く前の右クリックに保存の項目が出る。
+   ------------------------------------------------------------- */
+.media-box {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.media-box > img {
+  pointer-events: none;
+}
+
 /* 作品の専用の画面(ProductsView の WorkScreen)が文書にある間は、フッターと gallery の上の本人の知らせを隠す。
    状態を持たない(画面が消えれば効かなくなる)。 */
 body:has([data-work-screen]) :is([data-portfolio-footer], [data-gallery-notice]) {
@@ -271,5 +290,119 @@ body:has([data-work-screen]) :is([data-portfolio-footer], [data-gallery-notice])
   to {
     opacity: 1;
     transform: translateX(0);
+  }
+}
+
+/* 作品の専用の画面の配置(1 枚目が画面の中央・close と並びは動かない)。 */
+body:has([data-work-screen]) {
+  --work-band: var(--hdr-fixed-h, calc(var(--spacing-hdr-top) + var(--text-name) * 1.5 + var(--spacing-hdr-nav)));
+  --work-nav-h: calc(var(--text-nav) * 1.5 + 13px);
+  --work-stuck: var(--work-band);
+  --work-head: calc(var(--work-band) + var(--work-nav-h) + 12px);
+  --work-gap: 0px;
+  --work-maxh: max(220px, 100svh - 2 * (var(--work-head) + var(--work-gap)));
+  --work-colw: calc(100vw - 2 * var(--spacing-side));
+}
+body:has([data-work-screen]):has([data-hdr-tall]) { --work-stuck: 0px; }
+body:has(.hdr-nav:not([data-hdr-mode])) [data-work-screen] { opacity: 0; }
+body:has([data-work-screen]) button[aria-controls="portfolio-nav"] { visibility: hidden; }
+body:has([data-work-screen]) .hdr-nav.hdr-nav {
+  visibility: visible;
+  position: sticky;
+  top: var(--work-stuck);
+  z-index: 21;
+  align-self: stretch;
+  justify-content: flex-end;
+  margin: 0;
+  background: var(--color-paper);
+  padding: 0 var(--spacing-side) 12px;
+}
+body:has([data-work-screen]):has([data-hdr-tall]) .hdr-nav.hdr-nav { position: static; }
+.work-screen { display: flow-root; }
+.work-close,
+.work-column {
+  --work-h1: min(var(--work-maxh), var(--work-colw) / var(--ar1, 0.001));
+  --work-at: calc(var(--work-gap) + (var(--work-maxh) - var(--work-h1)) / 2);
+  --work-cap: calc(var(--text-body) * 0.358);
+}
+.work-close > button { scroll-margin-top: 0; white-space: nowrap; }
+/* キーボードで動画に戻った時、固定した帯と並びの行の下に隠れないようにする(4px は focus の枠の分)。 */
+.work-slide > video { scroll-margin-top: calc(var(--work-stuck) + var(--work-head) - var(--work-band) + 4px); }
+.work-slide {
+  width: min(100%, var(--work-maxh) * var(--ar));
+  aspect-ratio: var(--ar);
+  min-height: 0;
+  margin-inline: auto;
+}
+@media (width < 48rem) {
+  .work-column { padding-top: var(--work-at); }
+  .work-close { position: fixed; z-index: 22; top: var(--work-band); left: var(--spacing-side); }
+  body:has([data-hdr-tall]) .work-close {
+    position: sticky;
+    z-index: 21;
+    top: 0;
+    margin-inline: calc(-1 * var(--spacing-side));
+    background: var(--color-paper);
+    padding: 0 var(--spacing-side) 12px;
+  }
+  /* 作家画面のプレビューで、本人の知らせが先頭にある時: close を文書の流れに置く(固定のままだと、送る前の close が知らせの字に乗る)。 */
+  body:has([data-preview-notices]):not(:has([data-hdr-tall])) .work-close {
+    position: sticky;
+    left: auto;
+    width: fit-content;
+    height: calc(var(--work-nav-h) + 12px);
+    margin-top: calc(-1 * (var(--work-nav-h) + 12px));
+  }
+}
+@media (width >= 48rem) {
+  body:has([data-work-screen]) { --work-gap: 8px; --work-colw: calc(100cqw * 2 / 3); }
+  body:has([data-work-screen]):has(.hdr-nav:is([data-hdr-mode="fits"], [data-hdr-mode="tall"])) { --work-head: var(--work-band); }
+  body:has([data-work-screen]) .hdr-nav.hdr-nav[data-hdr-mode="fits"] {
+    top: var(--hdr-nav-top);
+    align-self: flex-end;
+    margin: calc(var(--hdr-nav-top) - var(--work-band)) var(--spacing-side)
+      calc(var(--work-band) - var(--hdr-nav-top) - var(--work-nav-h)) 0;
+    background: none;
+    padding: 0;
+  }
+  .work-screen { container-type: inline-size; }
+  .work-close {
+    position: sticky;
+    z-index: 1;
+    top: calc(var(--work-stuck) + var(--work-head) - var(--work-band) + var(--work-at) - var(--work-cap));
+    height: 0;
+    margin-top: calc(var(--work-at) - var(--work-cap));
+  }
+  body:has([data-hdr-tall]) .work-close { top: 8px; }
+  .work-column { padding-top: var(--work-cap); }
+}
+
+/* 一覧の作品を押して開く時の動き(use-open-motion が付ける印の間だけ)。 */
+html[data-work-opening]::view-transition { background: var(--color-paper); }
+html[data-work-opening]::view-transition-group(root),
+html[data-work-opening]::view-transition-new(root) { animation: none; }
+html[data-work-opening]::view-transition-old(root),
+html[data-work-opening]::view-transition-new(root) { mix-blend-mode: normal; }
+html[data-work-opening]::view-transition-old(root) { z-index: 1; animation: work-out 300ms ease-in-out both; }
+html[data-work-opening] [data-work-first] { animation: work-first 1000ms 320ms cubic-bezier(0.37, 0, 0.63, 1) both; }
+html[data-work-opening] :is(header, .hdr-nav, .hdr-nav ~ :not(:has([data-work-screen])), [data-preview-notices], [data-work-rest]) {
+  animation: work-rest 560ms 1240ms ease-out both;
+}
+@keyframes work-out { to { opacity: 0; } }
+@keyframes work-first { from { opacity: 0; } }
+@keyframes work-rest { from { opacity: 0; } }
+
+/* 作家画面の左のプレビュー(OwnerWorkspace)。幅 840px 未満は等倍で画面いっぱい。840px 以上は、画面の幅で描いた枠を
+   箱の幅まで縮める(--preview-scale は箱の幅 / 画面の幅。測る前だけ下の値)。 */
+.owner-preview-box { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--color-paper); }
+.owner-preview-frame { display: block; width: 100%; height: 100%; border: 0; }
+@media (width >= 840px) {
+  .owner-preview-box { border: 1px solid var(--color-ink); }
+  .owner-preview-frame {
+    position: absolute;
+    width: 100vw;
+    height: calc(100% / var(--preview-scale, 0.64));
+    transform: scale(var(--preview-scale, 0.64));
+    transform-origin: 0 0;
   }
 }

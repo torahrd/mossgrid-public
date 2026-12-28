@@ -1,6 +1,6 @@
 {
   "name": "mossgrid",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -21,6 +21,7 @@
     "resend": "^6.21.0",
     "server-only": "^0.0.1",
     "tailwind-merge": "^3.6.0",
+    "three": "0.188.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

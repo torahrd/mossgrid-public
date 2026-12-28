@@ -8,8 +8,8 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["name", "nav", "body", "small", "mark", "feature", "display"],
-      font: ["latin", "ui"],
+      text: ["name", "nav", "body", "small", "mark", "feature", "display", "bar", "lead", "anon", "consent", "cta", "sample", "plan", "plan-big", "price", "note"],
+      font: ["latin", "ui", "anon"],
       tracking: ["latin", "name", "jp"],
     },
   },

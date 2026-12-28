@@ -292,7 +292,6 @@ export type Database = {
       }
       profile_biography: {
         Row: {
-          category: string | null
           content: string
           created_at: string
           id: string
@@ -300,7 +299,6 @@ export type Database = {
           year: number | null
         }
         Insert: {
-          category?: string | null
           content: string
           created_at?: string
           id?: string
@@ -308,7 +306,6 @@ export type Database = {
           year?: number | null
         }
         Update: {
-          category?: string | null
           content?: string
           created_at?: string
           id?: string
@@ -538,6 +535,16 @@ export type Database = {
       }
       save_about_edit: {
         Args: { p_biography: Json; p_links: Json; p_statement: string }
+        Returns: undefined
+      }
+      save_about_page: {
+        Args: {
+          p_biography: Json
+          p_display_name: string
+          p_display_name_en: string
+          p_links: Json
+          p_statement: string
+        }
         Returns: undefined
       }
       set_instagram_token: {

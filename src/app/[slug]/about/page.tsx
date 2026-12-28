@@ -1,4 +1,4 @@
-// About(訪問者/本人)`/[slug]/about`(Server Component)。
+// About(訪問者と、作家画面のプレビュー)`/[slug]/about`(Server Component)。
 //
 // spec §19.3 / §20.5:作家ステートメント(profiles.bio)・経歴(profile_biography)・
 // リンク(profile_links)はテキストを公開 VIEW(anon)で、プロフィール画像(アバター)は
@@ -6,15 +6,18 @@
 // よって動的レンダリング固定(B6 page.tsx 準拠)。
 //
 // - loadAboutData(slug) が null(存在しない slug)→ notFound()(layout でも 404 だが防御)。
-// - isOwner(slug): 本人のみ閲覧↔編集モード切替を許可(編集切替は Client、§6 L260)。
+// - 作家画面(本人が `preview` でなく開いた時)では、読む前に返す。編集は作家画面の右の枠が持つ。
 // - ヘッダー/フッターは layout が描画するので page では出さない(B6 シェル)。
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { AboutView } from "@/components/portfolio/AboutView";
+import { PreviewAbout } from "@/components/portfolio/preview/PreviewPages";
+import { OwnerShellRefresh } from "@/components/portfolio/workspace/OwnerShellRefresh";
+import { isPreview } from "@/lib/portfolio/is-preview";
 import { loadAboutData } from "@/lib/portfolio/load-about";
-import { isOwner } from "@/lib/portfolio/load-portfolio";
+import { loadOwnerWorkspace } from "@/lib/portfolio/load-owner-settings";
 import { SHARE_COPY } from "@/lib/portfolio/share-copy";
 import { portfolioMetadata } from "@/lib/portfolio/share-metadata";
 import { isReservedSlug } from "@/lib/setup/reserved-slugs";
@@ -40,15 +43,16 @@ export default async function AboutPage({
   const { slug } = await params;
   if (!validateSlugFormat(slug).ok || isReservedSlug(slug)) notFound();
 
+  const preview = await isPreview();
+  // 本人には layout が作家画面を返し、page の子は出ない。それでも Next は page を走らせるので、読む前に返す。
+  if (!preview && (await loadOwnerWorkspace(slug)) !== null) return <OwnerShellRefresh />;
+
   const data = await loadAboutData(slug);
   if (data === null) notFound();
 
-  const owner = await isOwner(slug);
-
+  const View = preview ? PreviewAbout : AboutView;
   return (
-    <AboutView
-      owner={owner}
-      slug={slug}
+    <View
       identity={{
         displayName: data.identity.displayName,
         displayNameEn: data.identity.displayNameEn,

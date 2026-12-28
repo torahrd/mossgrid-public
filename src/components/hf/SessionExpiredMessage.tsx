@@ -7,7 +7,7 @@
 // 自動では移らない(押すまで窓の入力は残る)。
 //
 // 呼ぶ側は、今の誤りの枠(role・class はそのまま。文の色は赤)の中にこの部品を置く。色は周りの文の色を継ぐ。
-// 窓・本人の画面は 7 か所(UrlModal・NameEnModal・ContactModal・DeleteModal・SetupForm(2)・AboutView)が同じ部品を使う。
+// 窓・本人の画面は 6 か所(UrlModal・DeleteModal・SetupForm(2)・AboutPanel・ContactPanel)が同じ部品を使う。
 //
 // リンクの当たり判定: 文字の高さだけだと 44px に足りないので、::before で上下に広げる。広げた分が
 // すぐ下のボタンに重ならないよう、呼ぶ側の誤りの枠とボタンの間(24px)の内に収める(e2e S-5 で測る)。

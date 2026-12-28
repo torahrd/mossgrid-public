@@ -1,15 +1,13 @@
 /**
- * 本人メニュー(B9)の設定取得層(Server 専用)。
+ * 作家画面の設定の取得層(Server 専用)。
  *
- * `/[slug]/layout.tsx` が **本人時のみ** 呼ぶ(非 owner では呼ばない)。
- * 本人 RLS 経路(`createClient()` = anon + Cookie)で、ドロワー/モーダルが必要とする
+ * 本人 RLS 経路(`createClient()` = anon + Cookie)で、作家画面(メニュー・contact のタブ)が必要とする
  * 設定だけを最小取得する:
- * - `url_slug`:URL 変更モーダルの初期 slug / URL コピー対象。
- * - `is_contact_form_enabled`:Contact 設定モーダルのトグル初期状態。
- * - `display_name_en`:名前(英字)モーダルの初期値(未設定は空文字)。
+ * - `url_slug`:「URL を変更」の窓の初期 slug / URL コピー対象。
+ * - `is_contact_form_enabled`:contact のタブの切り替えの初期状態。
  * - `contactEmailMasked`:contact_email を **サーバ側でマスク化した文字列**(先頭1文字+`****@`+
- *   ドメイン、例 `r****@example.com`)。未登録は null(Contact 設定の初期 step / 削除フロー /
- *   RegisteredRow のマスク表示の分岐に使う)。**全文は返さない**(本人の自データだが最小開示の
+ *   ドメイン、例 `r****@example.com`)。未登録は null(contact のタブの初期の画面と、
+ *   登録済みの行の表示に使う)。**全文は返さない**(本人の自データだが最小開示の
  *   精神を保ち全文非露出 = SEC-2 整合)。登録有無は `!== null` で判定。
  *
  * SEC-2 / §12:contact_email の実値(全文)はクライアントに渡さない(マスク化文字列に畳む)。
@@ -17,13 +15,19 @@
  * あり、本人行のみ読める(§2)。Service Role は使わない。
  */
 
+import { cache } from "react";
+
 import { env } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
+import { loadAboutTexts, type AboutTexts } from "./load-about";
+import { loadOwnerAccountNotice } from "./load-owner-account-notice";
+import { whenOwner } from "./load-portfolio";
 import { maskEmail } from "./mask-email";
+import type { OwnerAccountNotice } from "./owner-account-notice";
 import { publicHostOf } from "./public-host";
 
-/** 本人メニューに渡す設定(最小開示)。 */
+/** 作家画面に渡す設定(最小開示)。 */
 export interface OwnerSettings {
   /** 現在の url_slug(URL 変更モーダルの初期値・URL コピー対象)。 */
   currentSlug: string;
@@ -39,8 +43,6 @@ export interface OwnerSettings {
    * 全文は載せない(SEC-2)。登録有無は `!== null` で判定する。
    */
   contactEmailMasked: string | null;
-  /** 英字名(display_name_en)の今の値。未設定は空文字(名前(英字)モーダルの初期値)。 */
-  displayNameEn: string;
   /**
    * 連絡先のアドレスにメールが届かなくなったか(Resend の窓口の知らせ)。
    * 真偽だけを渡す(時刻もアドレスも渡さない)。読めなかったときは false。
@@ -70,13 +72,13 @@ export async function loadOwnerSettings(
   // 3 本は互いの結果を使わないので同時に読む(2026-12-07 response-speed-2)。
   // 届かなくなった印は contact_email とは別の SELECT のまま、誤りは false に倒す。
   // 同じ SELECT に足すと、migration が入る前の DB(Preview)で列が無く SELECT ごと落ち、
-  // 本人の Contact 設定が「未登録」に見えてしまう。
+  // contact のタブが「未登録」に見えてしまう。
   const [{ data: profile }, { data: contact }, { data: blockedRow, error: blockedError }] =
     await Promise.all([
       supabase
         .schema("private")
         .from("profiles")
-        .select("url_slug, is_contact_form_enabled, display_name_en")
+        .select("url_slug, is_contact_form_enabled")
         .eq("id", user.id)
         .maybeSingle(),
       supabase
@@ -106,7 +108,30 @@ export async function loadOwnerSettings(
     publicHost: publicHostOf(env.APP_PUBLIC_URL),
     contactEnabled: profile.is_contact_form_enabled,
     contactEmailMasked,
-    displayNameEn: profile.display_name_en ?? "",
     contactDeliveryBlocked,
   };
 }
+
+/** 作家画面を開くのに要る物(作品と、Instagram から取る物は含まない)。 */
+export interface OwnerWorkspaceData {
+  settings: OwnerSettings;
+  accountNotice: OwnerAccountNotice | null;
+  about: AboutTexts;
+}
+
+/**
+ * 本人なら作家画面のデータを、違えば null を返す(訪問者・他人のセッションでは本人の行を読まない = `whenOwner` が守る)。
+ *
+ * layout(作家画面を返すか)と page(作品などを読む前に返すか)が同じ答えで分かれるよう、1 回の request で使い回す。
+ * claim は本人でもセッションが取れない時(ほかの機械でログアウトした後など)は null = 訪問者の画面になる。
+ */
+export const loadOwnerWorkspace = cache(async function loadOwnerWorkspace(
+  slug: string,
+): Promise<OwnerWorkspaceData | null> {
+  const { value } = await whenOwner(slug, () =>
+    Promise.all([loadOwnerSettings(slug), loadOwnerAccountNotice(), loadAboutTexts(slug)]),
+  );
+  if (value === null) return null;
+  const [settings, accountNotice, about] = value;
+  return settings === null || about === null ? null : { settings, accountNotice, about };
+});

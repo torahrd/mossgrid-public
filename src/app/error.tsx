@@ -5,6 +5,7 @@
 // SEC-2(YOU MUST):error.message / error.digest を画面に出さない(静的文言のみ)。
 
 import { BackToTop } from "@/components/anon/BackToTop";
+import { Btn } from "@/components/hf";
 
 interface ErrorProps {
   error: Error & { digest?: string };
@@ -27,13 +28,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         時間をおいて、もう一度お試しください。
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
-        <button
-          type="button"
-          onClick={() => reset()}
-          className="inline-flex min-h-11 items-center border border-ink bg-transparent px-6 font-latin text-body font-normal tracking-latin text-ink hover:bg-ink hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-        >
-          再試行
-        </button>
+        <Btn label="再試行" onClick={() => reset()} />
         <BackToTop />
       </div>
     </div>
