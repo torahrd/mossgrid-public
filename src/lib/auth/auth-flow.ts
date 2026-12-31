@@ -414,3 +414,21 @@ export function parseLongLivedResponse(
   const expiresAt = new Date(now.getTime() + expiresIn * 1000);
   return { token, expiresAt };
 }
+
+// ---------------------------------------------------------------------------
+// withWebLinkFragment — 認可の URL を iPhone のアプリに渡さない印
+// ---------------------------------------------------------------------------
+
+/**
+ * Instagram の認可へ向かう URL の末尾に `#weblink` を付ける(元の fragment があれば置き換える)。
+ *
+ * 付けないと、Instagram のアプリを入れた iPhone では認可の URL がアプリで開かれ、ログインできない。
+ * アプリの対応表は、fragment が `weblink` の URL をアプリに渡さない。
+ * fragment はサーバへ送られず、Location に fragment が無い転送ではブラウザが次の URL へ引き継ぐので、
+ * 認証サーバを経由しても、Instagram の URL に付いたまま届く。
+ */
+export function withWebLinkFragment(authorizeUrl: string): string {
+  const url = new URL(authorizeUrl);
+  url.hash = "weblink";
+  return url.href;
+}

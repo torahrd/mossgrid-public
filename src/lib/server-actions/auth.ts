@@ -37,7 +37,7 @@ import {
   REAUTH_COOKIE,
   SHORT_COOKIE_OPTIONS,
 } from "@/lib/auth/account-deletion-reauth";
-import { sanitizeNext } from "@/lib/auth/auth-flow";
+import { sanitizeNext, withWebLinkFragment } from "@/lib/auth/auth-flow";
 import { err, type ActionResult } from "@/lib/result";
 import { createClient } from "@/lib/supabase/server";
 
@@ -51,7 +51,8 @@ import { createClient } from "@/lib/supabase/server";
 const INSTAGRAM_PROVIDER = "custom:instagram" as Provider;
 
 /**
- * IG 認可 URL を組み立てて redirect する(`signInWithOAuth` + `redirect(data.url)`)。
+ * IG 認可 URL を組み立てて redirect する(`signInWithOAuth` + `redirect`)。
+ * URL の末尾に `#weblink` を付ける(理由は `withWebLinkFragment`)。
  *
  * 成功時は `redirect()` が例外を投げて遷移するため、戻り値の型は実質 `never`。
  * 開始に失敗した場合のみ `{ ok:false, error:'external_service_failed' }` を return する。
@@ -107,5 +108,5 @@ export async function signInWithInstagram(next?: string): Promise<
   }
 
   // 成功: IG 認可 URL へ遷移(例外を投げるため以降は到達しない)。
-  redirect(data.url);
+  redirect(withWebLinkFragment(data.url));
 }

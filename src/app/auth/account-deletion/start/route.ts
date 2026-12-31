@@ -16,7 +16,7 @@
  *     302 / 303 の `Location` を受け、IG の URL(https・`www.instagram.com`・`/oauth/authorize`・`state`・`force_reauth=true`)
  *     であることを照らす。外れたら失敗。ブラウザの連なりは「/start → IG」の 1 段になる。
  * 5. nonce を発行し、challenge とともに upsert。失敗なら失敗。(6' の後)
- * 6. 303 で IG の URL へ。cookie `account-deletion-reauth=<nonce>`。本文は空。
+ * 6. 303 で IG の URL(末尾に `#weblink` を付ける。理由は `withWebLinkFragment`)へ。cookie `account-deletion-reauth=<nonce>`。本文は空。
  * 7. 失敗: 本人の `/<slug>`(または `return_to` が slug 配下ならそこ)へ 303 + `account-deletion-reauth-failed`。
  *
  * SEC-2: nonce・challenge・認可 URL をログ・本文に出さない。
@@ -33,7 +33,7 @@ import {
   SHORT_COOKIE_OPTIONS,
   issueReauthNonce,
 } from "@/lib/auth/account-deletion-reauth";
-import { sanitizeNext } from "@/lib/auth/auth-flow";
+import { sanitizeNext, withWebLinkFragment } from "@/lib/auth/auth-flow";
 import { publicEnv } from "@/lib/env-public";
 import { createClient } from "@/lib/supabase/server";
 
@@ -236,7 +236,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return failure();
   }
 
-  const response = new NextResponse(null, { status: 303, headers: { Location: instagramUrl } });
+  const response = new NextResponse(null, {
+    status: 303,
+    headers: { Location: withWebLinkFragment(instagramUrl) },
+  });
   response.cookies.set(REAUTH_COOKIE, nonce, {
     ...SHORT_COOKIE_OPTIONS,
     maxAge: REAUTH_COOKIE_MAX_AGE_SECONDS,
