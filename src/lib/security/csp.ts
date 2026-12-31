@@ -10,10 +10,14 @@
  *   React の SSR の style 属性が止まる)。
  * - media-src は img-src と同じ IG CDN(動画の再生)。'self' は default-src の既存範囲を保つため。
  * - connect-src に Supabase は足さない(ブラウザから Supabase へ繋がる経路が無い)。
+ * - img-src と connect-src の ANALYTICS は、案内ページの計測の送り先(spec §12)。計測の script は 'strict-dynamic' で通る。
  * - frame-src の 'self' は、作家画面が左に出す自分のページ(プレビュー)のため。
  * - report-to / report-uri / upgrade-insecure-requests は置かない。
  * - dev だけ 'unsafe-eval'(React のデバッグ)と ws: wss:(HMR)。
  */
+
+/** 案内ページの訪問の計測の送り先。 */
+const ANALYTICS = "https://www.googletagmanager.com https://*.google-analytics.com";
 
 /** request ごとの nonce(base64 の UUID。Next の手引きと同じ形)。 */
 export function createNonce(): string {
@@ -34,12 +38,12 @@ export function buildContentSecurityPolicy({
   frameable?: boolean;
 }): string {
   const scriptSrc = `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`;
-  const connectSrc = `connect-src 'self'${isDev ? " ws: wss:" : ""}`;
+  const connectSrc = `connect-src 'self' ${ANALYTICS}${isDev ? " ws: wss:" : ""}`;
   return [
     "default-src 'self'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://*.cdninstagram.com https://*.fbcdn.net",
+    `img-src 'self' data: blob: https://*.cdninstagram.com https://*.fbcdn.net ${ANALYTICS}`,
     "media-src 'self' https://*.cdninstagram.com https://*.fbcdn.net",
     "font-src 'self'",
     connectSrc,

@@ -12,6 +12,8 @@ import {
   UL,
 } from "@/components/anon/legal/LegalParts";
 import { OPERATOR } from "@/components/anon/legal/operator";
+import { LEGAL_REVISED_ON, PolicyChangeNotice } from "@/components/anon/PolicyChangeNotice";
+import { SiteAnalytics } from "@/components/anon/SiteAnalytics";
 
 /** 見出しと題で同じ字を使う。 */
 const TITLE = "利用規約";
@@ -21,7 +23,8 @@ export const metadata: Metadata = { title: TITLE };
 export default function TermsPage() {
   return (
     <LegalShell eyebrow="TERMS" title={TITLE}>
-      <LegalRevised date="2026.12.17" />
+      <PolicyChangeNotice place="terms" />
+      <LegalRevised date={LEGAL_REVISED_ON} />
       <LegalH2>第 1 条(この規約について)</LegalH2>
       <P>
         {[
@@ -301,7 +304,7 @@ export default function TermsPage() {
       </UL>
       <P>
         {[
-          "利用者の権利と義務に影響を及ぼす変更については、変更する旨と、変更後の内容と、効力が生じる日を、その日の 3 日前までに、利用規約のページに掲載します。",
+          "利用者の権利と義務に影響を及ぼす変更については、変更する旨と、変更後の内容と、効力が生じる日を、利用規約のページに掲載します。",
           "利用者に大きな影響を及ぼす変更については、本サービスのトップページと、利用規約のページの冒頭にも、変更する旨を掲載します。",
           "誤りの訂正や、説明を分かりやすくすることなど、利用者の権利と義務に影響を及ぼさない変更については、利用規約のページに掲載したときに効力が生じ、変更した日を冒頭の最終改定日として記載します。",
         ]}
@@ -326,6 +329,7 @@ export default function TermsPage() {
         ]}
       </P>
       <OperatorContact />
+      <SiteAnalytics title={metadata.title} />
     </LegalShell>
   );
 }

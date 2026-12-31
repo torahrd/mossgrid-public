@@ -24,6 +24,8 @@ import {
   WASH_GRAY_SMALL_SRC,
   WASH_GRAY_SRC,
 } from "@/components/anon/media";
+import { PolicyChangeNotice } from "@/components/anon/PolicyChangeNotice";
+import { SiteAnalytics } from "@/components/anon/SiteAnalytics";
 import { Squares } from "@/components/anon/Squares";
 import { BtnLink, SERVICE } from "@/components/hf";
 import { cn } from "@/lib/utils";
@@ -98,6 +100,7 @@ export default async function Home() {
   return (
     <AnonShell>
       {showDeletionToast && <DeletionToast />}
+      <PolicyChangeNotice place="top" />
 
       <h1 className="mx-auto w-full max-w-[1920px] px-5 pt-9 pb-5 font-anon text-display font-bold leading-[1.25] text-ink md:px-[min(4.167vw,80px)] md:pt-[min(7.917vw,152px)] md:pb-[min(4.323vw,83px)]">
         {HEADING.map((line) => (
@@ -253,6 +256,7 @@ export default async function Home() {
           />
         </div>
       </section>
+      <SiteAnalytics title={metadata.title} />
     </AnonShell>
   );
 }

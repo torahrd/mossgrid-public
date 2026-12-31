@@ -11,6 +11,7 @@ import { ComingSoonDialog } from "@/components/anon/ComingSoonDialog";
 import { ConsentNote } from "@/components/anon/ConsentNote";
 import { IgButton } from "@/components/anon/IgButton";
 import { INSTAGRAM_GLYPH_SRC } from "@/components/anon/media";
+import { SiteAnalytics } from "@/components/anon/SiteAnalytics";
 import { Squares } from "@/components/anon/Squares";
 
 /** 見出しと題で同じ字を使う。 */
@@ -105,6 +106,7 @@ export default function SignupPage() {
           </section>
         ))}
       </div>
+      <SiteAnalytics title={metadata.title} />
     </AuthShell>
   );
 }

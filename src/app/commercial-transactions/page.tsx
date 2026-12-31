@@ -9,6 +9,7 @@ import {
   OperatorContactLink,
 } from "@/components/anon/legal/LegalParts";
 import { OPERATOR } from "@/components/anon/legal/operator";
+import { SiteAnalytics } from "@/components/anon/SiteAnalytics";
 
 /** 見出しと題で同じ字を使う。 */
 const TITLE = "特定商取引法に基づく表記";
@@ -59,6 +60,7 @@ export default function CommercialTransactionsPage() {
           { label: "解約と返金", value: BEFORE_OPEN },
         ]}
       />
+      <SiteAnalytics title={metadata.title} />
     </LegalShell>
   );
 }

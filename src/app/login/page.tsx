@@ -19,6 +19,7 @@ import { ConsentNote } from "@/components/anon/ConsentNote";
 import { IgButton } from "@/components/anon/IgButton";
 import { LoopVideo } from "@/components/anon/LoopVideo";
 import { MARK_MOTION_SRC, MARK_STILL_SRC } from "@/components/anon/media";
+import { SiteAnalytics } from "@/components/anon/SiteAnalytics";
 import { Squares } from "@/components/anon/Squares";
 import { Notice, SERVICE } from "@/components/hf";
 import { sanitizeNext } from "@/lib/auth/auth-flow";
@@ -95,6 +96,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       >
         はじめての方はこちら！
       </Link>
+      <SiteAnalytics title={metadata.title} />
     </AuthShell>
   );
 }
